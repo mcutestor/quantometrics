@@ -1,0 +1,6 @@
+{
+  "name": "quantmetrics",
+  "description": "Minimalist quantitative finance, data analysis, and machine learning SaaS platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
