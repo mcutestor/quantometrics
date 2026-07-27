@@ -31,9 +31,20 @@ export default function Header({
     setActiveDropdown(null);
   };
 
+  const isDataAnalysisActive = [
+    'data-analysis',
+    'data-fetch',
+    'data-view',
+    'data-preparing',
+    'preprocessing',
+    'forecasting',
+    'evaluation',
+    'data-library',
+  ].includes(currentPage);
+
   return (
-    <header id="site-header" className="sticky top-0 z-50 w-full border-b border-zinc-200/80 dark:border-white/5 bg-white/80 dark:bg-[#09090B]/85 backdrop-blur-md transition-colors">
-      <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <header id="site-header" className="sticky top-0 z-50 w-full border-b border-zinc-200/80 dark:border-white/5 bg-zinc-50/85 dark:bg-[#030303]/85 backdrop-blur-md transition-colors">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         
         {/* Brand Logo and Domain */}
         <div className="flex items-center gap-3">
@@ -78,7 +89,19 @@ export default function Header({
             Home
           </button>
 
-          {/* Data Analysis Dropdown */}
+          <button
+            id="nav-services-btn"
+            onClick={() => navigateTo('services')}
+            className={`font-sans text-sm font-medium transition-colors cursor-pointer ${
+              currentPage === 'services' 
+                ? 'text-blue-600 dark:text-blue-400 font-bold' 
+                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+            }`}
+          >
+            Services
+          </button>
+
+          {/* Data Analysis Dropdown - Overview + All 7 Operation Pages */}
           <div 
             className="relative"
             onMouseEnter={() => setActiveDropdown('analysis')}
@@ -88,7 +111,7 @@ export default function Header({
               id="nav-analysis-dropdown"
               onClick={() => navigateTo('data-analysis')}
               className={`flex items-center gap-1 font-sans text-sm font-medium transition-colors cursor-pointer ${
-                currentPage === 'data-analysis'
+                isDataAnalysisActive
                   ? 'text-zinc-900 dark:text-white font-semibold'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
               }`}
@@ -98,72 +121,95 @@ export default function Header({
             </button>
             
             {activeDropdown === 'analysis' && (
-              <div className="absolute left-0 mt-0 w-48 rounded-lg border border-zinc-200 dark:border-white/5 bg-white dark:bg-[#0E0E11] p-1 shadow-lg z-50 animate-fade-in">
+              <div className="absolute left-0 mt-0 w-56 rounded-lg border border-zinc-200 dark:border-white/5 bg-white dark:bg-[#0E0E11] p-1 shadow-lg z-50 animate-fade-in">
+                <button
+                  id="dropdown-overview-btn"
+                  onClick={() => navigateTo('data-analysis')}
+                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'data-analysis'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-blue-600 dark:text-blue-400 font-bold'
+                      : 'text-zinc-700 dark:text-slate-300 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  ★ Services Overview
+                </button>
+                <div className="my-1 border-t border-zinc-200 dark:border-white/5"></div>
                 <button
                   id="dropdown-fetch-btn"
-                  onClick={() => navigateTo('data-analysis', 'data-fetch')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'data-fetch'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('data-fetch')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'data-fetch'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ data fetch
+                  ├ 1. data fetch
                 </button>
                 <button
                   id="dropdown-view-btn"
-                  onClick={() => navigateTo('data-analysis', 'data-view')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'data-view'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('data-view')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'data-view'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ data view
+                  ├ 2. data view
                 </button>
                 <button
                   id="dropdown-preparing-btn"
-                  onClick={() => navigateTo('data-analysis', 'data-preparing')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'data-preparing'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('data-preparing')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'data-preparing'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ data preparing
+                  ├ 3. data preparing
                 </button>
                 <button
                   id="dropdown-preprocessing-btn"
-                  onClick={() => navigateTo('data-analysis', 'preprocessing')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'preprocessing'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('preprocessing')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'preprocessing'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ preprocessing
+                  ├ 4. preprocessing
                 </button>
                 <button
                   id="dropdown-forecasting-btn"
-                  onClick={() => navigateTo('data-analysis', 'forecasting')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'forecasting'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('forecasting')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'forecasting'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ forecasting
+                  ├ 5. forecasting
                 </button>
                 <button
                   id="dropdown-evaluation-btn"
-                  onClick={() => navigateTo('data-analysis', 'evaluation')}
-                  className={`w-full text-left px-3 py-2 rounded-md text-xs font-mono transition-colors cursor-pointer ${
-                    currentPage === 'data-analysis' && analysisSubPage === 'evaluation'
-                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white'
+                  onClick={() => navigateTo('evaluation')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'evaluation'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
                       : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                 >
-                  └ evaluation
+                  ├ 6. evaluation
+                </button>
+                <button
+                  id="dropdown-library-btn"
+                  onClick={() => navigateTo('data-library')}
+                  className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+                    currentPage === 'data-library'
+                      ? 'bg-zinc-100 dark:bg-white/5 text-zinc-950 dark:text-white font-bold'
+                      : 'text-zinc-600 dark:text-slate-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  └ 7. data library
                 </button>
               </div>
             )}
@@ -276,75 +322,107 @@ export default function Header({
               Home
             </button>
             
+            <button
+              id="mobile-nav-services"
+              onClick={() => navigateTo('services')}
+              className={`w-full text-left px-3 py-2 rounded-md text-sm font-medium ${
+                currentPage === 'services' ? 'bg-zinc-100 dark:bg-zinc-900 text-blue-600 dark:text-blue-400 font-bold' : 'text-zinc-600 dark:text-zinc-400'
+              }`}
+            >
+              ★ Services & Architecture Overview
+            </button>
+            
             <div className="border-l-2 border-zinc-200 dark:border-zinc-850 ml-2 pl-2 flex flex-col gap-1">
               <div className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-widest px-3 py-1">
-                Data Analysis
+                Data Analysis Operations
               </div>
               <button
-                id="mobile-nav-fetch"
-                onClick={() => navigateTo('data-analysis', 'data-fetch')}
+                id="mobile-nav-overview"
+                onClick={() => navigateTo('data-analysis')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'data-fetch' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'data-analysis' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-blue-600 dark:text-blue-400 font-bold' 
+                    : 'text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                ★ Services Overview
+              </button>
+              <button
+                id="mobile-nav-fetch"
+                onClick={() => navigateTo('data-fetch')}
+                className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
+                  currentPage === 'data-fetch' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                ├ data fetch
+                ├ 1. data fetch
               </button>
               <button
                 id="mobile-nav-view"
-                onClick={() => navigateTo('data-analysis', 'data-view')}
+                onClick={() => navigateTo('data-view')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'data-view' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'data-view' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                ├ data view
+                ├ 2. data view
               </button>
               <button
                 id="mobile-nav-preparing"
-                onClick={() => navigateTo('data-analysis', 'data-preparing')}
+                onClick={() => navigateTo('data-preparing')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'data-preparing' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'data-preparing' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                ├ data preparing
+                ├ 3. data preparing
               </button>
               <button
                 id="mobile-nav-preprocessing"
-                onClick={() => navigateTo('data-analysis', 'preprocessing')}
+                onClick={() => navigateTo('preprocessing')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'preprocessing' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'preprocessing' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                ├ preprocessing
+                ├ 4. preprocessing
               </button>
               <button
                 id="mobile-nav-forecasting"
-                onClick={() => navigateTo('data-analysis', 'forecasting')}
+                onClick={() => navigateTo('forecasting')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'forecasting' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'forecasting' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                ├ forecasting
+                ├ 5. forecasting
               </button>
               <button
                 id="mobile-nav-evaluation"
-                onClick={() => navigateTo('data-analysis', 'evaluation')}
+                onClick={() => navigateTo('evaluation')}
                 className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
-                  currentPage === 'data-analysis' && analysisSubPage === 'evaluation' 
-                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white' 
+                  currentPage === 'evaluation' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
                     : 'text-zinc-500 dark:text-zinc-400'
                 }`}
               >
-                └ evaluation
+                ├ 6. evaluation
+              </button>
+              <button
+                id="mobile-nav-library"
+                onClick={() => navigateTo('data-library')}
+                className={`w-full text-left px-3 py-1.5 rounded-md text-xs font-mono ${
+                  currentPage === 'data-library' 
+                    ? 'bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-white font-bold' 
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                └ 7. data library
               </button>
             </div>
 

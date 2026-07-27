@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Upload, 
   Trash2, 
@@ -7,6 +7,8 @@ import {
   FileSpreadsheet, 
   LineChart, 
   ArrowRight, 
+  ArrowLeft,
+  LayoutGrid,
   Sliders, 
   Code, 
   Check, 
@@ -62,7 +64,9 @@ import {
   Slash,
   Pencil,
   RotateCcw,
-  HardDrive
+  HardDrive,
+  FileUp,
+  Play
 } from 'lucide-react';
 import { DataAnalysisSubPage, DataLibraryCategory, DataFileFormat, DatasetItem, DrawingToolType, ChartPoint, ChartDrawing } from '../types';
 
@@ -340,6 +344,31 @@ const calculateRSI = (data: FetchedCandle[], period: number = 14): (number | nul
   return rsi;
 };
 
+const calculateEMA = (data: FetchedCandle[], period: number = 20): (number | null)[] => {
+  const ema: (number | null)[] = [];
+  if (data.length === 0) return [];
+  const k = 2 / (period + 1);
+  let prevEma = data[0].close;
+  
+  for (let i = 0; i < data.length; i++) {
+    if (i < period - 1) {
+      ema.push(null);
+    } else if (i === period - 1) {
+      let sum = 0;
+      for (let j = 0; j < period; j++) {
+        sum += data[i - j].close;
+      }
+      prevEma = sum / period;
+      ema.push(parseFloat(prevEma.toFixed(2)));
+    } else {
+      const curEma = data[i].close * k + prevEma * (1 - k);
+      ema.push(parseFloat(curEma.toFixed(2)));
+      prevEma = curEma;
+    }
+  }
+  return ema;
+};
+
 // ==================== MOCK DATA DEFINITIONS ====================
 
 interface MockTickData {
@@ -504,6 +533,15 @@ interface SubPageAccessRule {
 }
 
 const ACCESSIBILITY_RULES: Record<DataAnalysisSubPage, SubPageAccessRule> = {
+  'overview': {
+    subPage: 'overview',
+    subPageTitle: 'Quantitative Finance Services Overview',
+    levelBadge: 'PORTAL - FULL PIPELINE OVERVIEW',
+    levelNumber: 0,
+    readLibraries: ['raw_data', 'uploaded_data', 'processed_data', 'outputs'],
+    writeLibrary: null,
+    description: 'A comprehensive suite of 7 standalone quantitative operations and data processing services offered by quantmetrics.'
+  },
   'data-fetch': {
     subPage: 'data-fetch',
     subPageTitle: '1. Data Fetch',
@@ -557,8 +595,27 @@ const ACCESSIBILITY_RULES: Record<DataAnalysisSubPage, SubPageAccessRule> = {
     readLibraries: ['processed_data', 'outputs'],
     writeLibrary: 'outputs',
     description: 'Computes backtest metrics, Sharpe ratio, and trade outputs from outputs library.'
+  },
+  'data-library': {
+    subPage: 'data-library',
+    subPageTitle: '7. Data Library',
+    levelBadge: 'LEVEL 7 - REPOSITORY MANAGEMENT',
+    levelNumber: 7,
+    readLibraries: ['raw_data', 'uploaded_data', 'processed_data', 'outputs'],
+    writeLibrary: 'uploaded_data',
+    description: 'Centralized repository management for raw feeds, uploaded datasets, processed features, and model outputs.'
   }
 };
+
+const PAGE_SEQUENCE: { key: DataAnalysisSubPage; label: string }[] = [
+  { key: 'data-fetch', label: '1. Data Fetch' },
+  { key: 'data-view', label: '2. Data View' },
+  { key: 'data-preparing', label: '3. Data Preparing' },
+  { key: 'preprocessing', label: '4. Preprocessing' },
+  { key: 'forecasting', label: '5. Forecasting' },
+  { key: 'evaluation', label: '6. Evaluation' },
+  { key: 'data-library', label: '7. Data Library' },
+];
 
 const INITIAL_DATASETS: DatasetItem[] = [
   {
@@ -753,6 +810,23 @@ export default function DataAnalysisSection({
   const [editingMetadataCategory, setEditingMetadataCategory] = useState<DataLibraryCategory>('raw_data');
   const [editingMetadataFormat, setEditingMetadataFormat] = useState<DataFileFormat>('parquet');
   const [autoSaveNotification, setAutoSaveNotification] = useState<string | null>(null);
+  
+  // ==================== OVERVIEW WORKSPACE PORTAL STATES ====================
+  const [overviewTicker, setOverviewTicker] = useState<'BTCUSDT' | 'ETHUSDT' | 'SOLUSDT'>('BTCUSDT');
+  const [overviewActiveModel, setOverviewActiveModel] = useState<'lstm' | 'tft' | 'arima'>('lstm');
+  const [overviewInspectorPhase, setOverviewInspectorPhase] = useState<number>(0);
+  const [hoveredDataPoint, setHoveredDataPoint] = useState<{ x: string; value: number } | null>(null);
+
+  // ==================== DATABASE SCHEMA SANDBOX STATES ====================
+  const [schemaActiveDatasetId, setSchemaActiveDatasetId] = useState<string>('ds-raw-1');
+  const [dbSearchQuery, setDbSearchQuery] = useState<string>('');
+  const [dbFilterType, setDbFilterType] = useState<string>('all');
+  const [sqlQueryInput, setSqlQueryInput] = useState<string>('SELECT * FROM processed_features WHERE rsi_14 > 50 LIMIT 10;');
+  const [sqlSandboxOutput, setSqlSandboxOutput] = useState<string>('');
+  const [sqlIsRunning, setSqlIsRunning] = useState<boolean>(false);
+  const [visualFilterCol, setVisualFilterCol] = useState<string>('');
+  const [visualFilterOp, setVisualFilterOp] = useState<string>('>');
+  const [visualFilterVal, setVisualFilterVal] = useState<string>('');
   
   // Custom Table Row Editing State inside Table Editor Modal
   const [tableColumns, setTableColumns] = useState<string[]>([]);
@@ -1108,6 +1182,7 @@ export default function DataAnalysisSection({
   const [hoveredCandleIdx, setHoveredCandleIdx] = useState<number | null>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
   const [hoverY, setHoverY] = useState<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Drawing Tools States
   const [activeDrawingTool, setActiveDrawingTool] = useState<DrawingToolType>('cursor');
@@ -1138,6 +1213,372 @@ export default function DataAnalysisSection({
     setChartInterval(fetchInterval);
     setChartOffset(0);
   }, [fetchedData, fetchTicker, fetchInterval]);
+
+  // High-performance canvas-based candlestick chart rendering hook
+  useEffect(() => {
+    if (activeSubPage !== 'data-view' || !canvasRef.current || fetchedData.length === 0) return;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    const width = rect.width || 720;
+    const height = rect.height || 420;
+
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.scale(dpr, dpr);
+
+    ctx.fillStyle = '#131722';
+    ctx.fillRect(0, 0, width, height);
+
+    const padLeft = 15;
+    const padRight = 75;
+    const padTop = 30;
+    const padBottom = 30;
+
+    const showRsi = chartIndicators.includes('rsi14') || chartIndicators.includes('rsi');
+    const rsiPanelHeight = showRsi ? Math.floor(height * 0.22) : 0;
+    const rsiGap = showRsi ? 20 : 0;
+
+    const mainChartHeight = height - padTop - padBottom - rsiPanelHeight - rsiGap;
+    const rsiPanelTop = padTop + mainChartHeight + rsiGap;
+
+    const innerWidth = width - padLeft - padRight;
+
+    const startIndex = Math.max(0, fetchedData.length - zoomFactor - chartOffset);
+    const endIndex = Math.max(0, fetchedData.length - chartOffset);
+    const visibleCandles = fetchedData.slice(startIndex, endIndex);
+
+    if (visibleCandles.length === 0) return;
+
+    let minPrice = Infinity;
+    let maxPrice = -Infinity;
+    let maxVolume = 0;
+
+    visibleCandles.forEach(c => {
+      if (c.low < minPrice) minPrice = c.low;
+      if (c.high > maxPrice) maxPrice = c.high;
+      if (c.volume > maxVolume) maxVolume = c.volume;
+    });
+
+    const fullSMA20 = calculateSMA(fetchedData, 20);
+    const fullEMA20 = calculateEMA(fetchedData, 20);
+    const fullBollinger = calculateBollingerBands(fetchedData, 20);
+    const fullRSI = calculateRSI(fetchedData, 14);
+
+    const visibleSMA20 = fullSMA20.slice(startIndex, endIndex);
+    const visibleEMA20 = fullEMA20.slice(startIndex, endIndex);
+    const visibleBollingerUpper = fullBollinger.upper.slice(startIndex, endIndex);
+    const visibleBollingerLower = fullBollinger.lower.slice(startIndex, endIndex);
+    const visibleBollingerMiddle = fullBollinger.middle.slice(startIndex, endIndex);
+    const visibleRSI = fullRSI.slice(startIndex, endIndex);
+
+    if (chartIndicators.includes('bollinger')) {
+      visibleBollingerUpper.forEach(val => {
+        if (val !== null && val > maxPrice) maxPrice = val;
+      });
+      visibleBollingerLower.forEach(val => {
+        if (val !== null && val < minPrice) minPrice = val;
+      });
+    }
+
+    const priceRange = maxPrice - minPrice;
+    const pad = priceRange * 0.08 || 10;
+    minPrice = Math.max(0, minPrice - pad);
+    maxPrice = maxPrice + pad;
+
+    const getX = (index: number) => {
+      if (visibleCandles.length <= 1) return padLeft + innerWidth / 2;
+      return padLeft + (index / (visibleCandles.length - 1)) * innerWidth;
+    };
+
+    const getY = (price: number) => {
+      return padTop + mainChartHeight - ((price - minPrice) / (maxPrice - minPrice)) * mainChartHeight;
+    };
+
+    // Draw Grid Lines
+    ctx.strokeStyle = '#232733';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 2]);
+
+    const gridCount = 5;
+    for (let i = 1; i < gridCount; i++) {
+      const p = minPrice + (maxPrice - minPrice) * (i / gridCount);
+      const y = getY(p);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(width - padRight, y);
+      ctx.stroke();
+
+      ctx.fillStyle = '#848e9c';
+      ctx.font = '10px monospace';
+      ctx.setLineDash([]);
+      ctx.fillText('$' + p.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), width - padRight + 6, y + 3);
+      ctx.setLineDash([2, 2]);
+    }
+
+    visibleCandles.forEach((c, idx) => {
+      const labelInterval = Math.ceil(visibleCandles.length / 5) || 5;
+      if (idx % labelInterval === 0) {
+        const x = getX(idx);
+        ctx.beginPath();
+        ctx.moveTo(x, padTop);
+        ctx.lineTo(x, padTop + mainChartHeight);
+        ctx.stroke();
+
+        ctx.fillStyle = '#848e9c';
+        ctx.font = '9px monospace';
+        ctx.setLineDash([]);
+        ctx.fillText(c.timestamp.split(' ')[0], x - 18, padTop + mainChartHeight + 15);
+        ctx.setLineDash([2, 2]);
+      }
+    });
+    ctx.setLineDash([]);
+
+    // Bollinger Band Shade
+    if (chartIndicators.includes('bollinger')) {
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const u = visibleBollingerUpper[i];
+        if (u !== null) {
+          const x = getX(i);
+          const y = getY(u);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      }
+      for (let i = visibleCandles.length - 1; i >= 0; i--) {
+        const l = visibleBollingerLower[i];
+        if (l !== null) {
+          ctx.lineTo(getX(i), getY(l));
+        }
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(156, 39, 176, 0.04)';
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(156, 39, 176, 0.35)';
+      ctx.lineWidth = 1;
+
+      ctx.beginPath();
+      started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const u = visibleBollingerUpper[i];
+        if (u !== null) {
+          const x = getX(i);
+          const y = getY(u);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+
+      ctx.beginPath();
+      started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const l = visibleBollingerLower[i];
+        if (l !== null) {
+          const x = getX(i);
+          const y = getY(l);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Volume Bars
+    visibleCandles.forEach((c, idx) => {
+      const x = getX(idx);
+      const colWidth = innerWidth / visibleCandles.length;
+      const barWidth = Math.max(1.5, colWidth * 0.7);
+      const volH = (c.volume / (maxVolume || 1)) * (mainChartHeight * 0.16);
+      const volY = padTop + mainChartHeight - volH;
+
+      ctx.fillStyle = c.close >= c.open ? 'rgba(38, 166, 154, 0.18)' : 'rgba(239, 83, 80, 0.18)';
+      ctx.fillRect(x - barWidth / 2, volY, barWidth, volH);
+    });
+
+    // Candlesticks
+    visibleCandles.forEach((c, idx) => {
+      const x = getX(idx);
+      const colWidth = innerWidth / visibleCandles.length;
+      const barWidth = Math.max(1.5, colWidth * 0.75);
+
+      const isBullish = c.close >= c.open;
+      const color = isBullish ? '#26a69a' : '#ef5350';
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, colWidth < 4 ? 0.8 : 1.2);
+      ctx.beginPath();
+      ctx.moveTo(x, getY(c.high));
+      ctx.lineTo(x, getY(c.low));
+      ctx.stroke();
+
+      const yOpen = getY(c.open);
+      const yClose = getY(c.close);
+
+      if (chartStyle === 'hollow') {
+        if (isBullish) {
+          ctx.strokeStyle = '#26a69a';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - barWidth / 2, Math.min(yOpen, yClose), barWidth, Math.max(1, Math.abs(yOpen - yClose)));
+        } else {
+          ctx.fillStyle = '#ef5350';
+          ctx.fillRect(x - barWidth / 2, Math.min(yOpen, yClose), barWidth, Math.max(1, Math.abs(yOpen - yClose)));
+        }
+      } else if (chartStyle === 'line') {
+        // Line handled as continuous path
+      } else if (chartStyle === 'area') {
+        // Area handled as continuous path
+      } else {
+        ctx.fillStyle = color;
+        ctx.fillRect(x - barWidth / 2, Math.min(yOpen, yClose), barWidth, Math.max(1, Math.abs(yOpen - yClose)));
+      }
+    });
+
+    if (chartStyle === 'line' || chartStyle === 'area') {
+      ctx.beginPath();
+      visibleCandles.forEach((c, idx) => {
+        const x = getX(idx);
+        const y = getY(c.close);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      if (chartStyle === 'area') {
+        ctx.lineTo(getX(visibleCandles.length - 1), padTop + mainChartHeight);
+        ctx.lineTo(getX(0), padTop + mainChartHeight);
+        ctx.closePath();
+        const areaGrad = ctx.createLinearGradient(0, padTop, 0, padTop + mainChartHeight);
+        areaGrad.addColorStop(0, 'rgba(37, 99, 235, 0.28)');
+        areaGrad.addColorStop(1, 'rgba(37, 99, 235, 0.00)');
+        ctx.fillStyle = areaGrad;
+        ctx.fill();
+      }
+    }
+
+    // SMA
+    if (chartIndicators.includes('sma20')) {
+      ctx.strokeStyle = '#2962ff';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const val = visibleSMA20[i];
+        if (val !== null) {
+          const x = getX(i);
+          const y = getY(val);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // EMA
+    if (chartIndicators.includes('ema20')) {
+      ctx.strokeStyle = '#ff9800';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const val = visibleEMA20[i];
+        if (val !== null) {
+          const x = getX(i);
+          const y = getY(val);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // RSI
+    if (showRsi) {
+      ctx.strokeStyle = '#232733';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(padLeft, rsiPanelTop, innerWidth, rsiPanelHeight);
+
+      ctx.strokeStyle = 'rgba(239, 83, 80, 0.25)';
+      const y70 = rsiPanelTop + rsiPanelHeight * 0.3;
+      ctx.beginPath(); ctx.moveTo(padLeft, y70); ctx.lineTo(width - padRight, y70); ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+      const y50 = rsiPanelTop + rsiPanelHeight * 0.5;
+      ctx.beginPath(); ctx.moveTo(padLeft, y50); ctx.lineTo(width - padRight, y50); ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(38, 166, 154, 0.25)';
+      const y30 = rsiPanelTop + rsiPanelHeight * 0.7;
+      ctx.beginPath(); ctx.moveTo(padLeft, y30); ctx.lineTo(width - padRight, y30); ctx.stroke();
+
+      ctx.fillStyle = '#848e9c';
+      ctx.font = '8px monospace';
+      ctx.fillText('70 Overbought', width - padRight + 6, y70 + 3);
+      ctx.fillText('50 Mid', width - padRight + 6, y50 + 3);
+      ctx.fillText('30 Oversold', width - padRight + 6, y30 + 3);
+
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < visibleCandles.length; i++) {
+        const val = visibleRSI[i];
+        if (val !== null) {
+          const x = getX(i);
+          const rsiY = rsiPanelTop + rsiPanelHeight * (1 - val / 100);
+          if (!started) { ctx.moveTo(x, rsiY); started = true; }
+          else ctx.lineTo(x, rsiY);
+        }
+      }
+      ctx.stroke();
+    }
+
+    // Crosshair
+    if (hoveredCandleIdx !== null && hoveredCandleIdx >= 0 && hoveredCandleIdx < visibleCandles.length) {
+      const x = getX(hoveredCandleIdx);
+
+      ctx.strokeStyle = 'rgba(132, 142, 156, 0.4)';
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([3, 3]);
+
+      ctx.beginPath();
+      ctx.moveTo(x, padTop);
+      ctx.lineTo(x, padTop + mainChartHeight);
+      if (showRsi) {
+        ctx.moveTo(x, rsiPanelTop);
+        ctx.lineTo(x, rsiPanelTop + rsiPanelHeight);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const hc = visibleCandles[hoveredCandleIdx];
+      const markerY = getY(hc.close);
+      ctx.fillStyle = '#2962ff';
+      ctx.beginPath();
+      ctx.arc(x, markerY, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+  }, [
+    activeSubPage,
+    fetchedData,
+    zoomFactor,
+    chartOffset,
+    chartIndicators,
+    chartStyle,
+    hoveredCandleIdx,
+    isFullscreenChart
+  ]);
 
   // ==================== TAB 2: DATA PREPARING STATES ====================
   const [ticks, setTicks] = useState<MockTickData[]>(INITIAL_MOCK_TICKS);
@@ -1573,48 +2014,19 @@ async function fetchForecast() {
 
   const perf = getBacktestPerformance();
 
+  const currentIndex = PAGE_SEQUENCE.findIndex(p => p.key === activeSubPage);
+  const prevStep = currentIndex > 0 
+    ? PAGE_SEQUENCE[currentIndex - 1] 
+    : { key: 'overview' as const, label: '★ Services Overview' };
+  const nextStep = currentIndex >= 0 && currentIndex < PAGE_SEQUENCE.length - 1 
+    ? PAGE_SEQUENCE[currentIndex + 1] 
+    : { key: 'overview' as const, label: '★ Services Overview' };
+
 
   return (
     <div className="bg-transparent min-h-screen text-zinc-950 dark:text-slate-300 transition-colors py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-[1800px] mx-auto space-y-10">
         
-        {/* Page Header */}
-        <div className="border-b border-zinc-200 dark:border-white/5 pb-6 flex flex-col xl:flex-row xl:items-end justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-[#0E0E11] text-[11px] font-mono text-zinc-500">
-              <Binary className="w-3.5 h-3.5 text-blue-500" />
-              PIP_SERVICE: COMPUTE_ENGINE
-            </div>
-            <h1 className="text-3xl font-bold tracking-tight text-zinc-900 dark:text-white tracking-tighter">Data Analysis Sandbox</h1>
-            <p className="text-sm text-zinc-500 dark:text-slate-400 font-sans">
-              A high-performance pipeline suite to clean, preprocess, simulate, and evaluate crypto price forecast models.
-            </p>
-          </div>
-
-          {/* Sub Menu / Tabs (Horizontal Scroll on Mobile) */}
-          <div className="flex overflow-x-auto border border-zinc-200 dark:border-white/10 rounded p-1 bg-zinc-50 dark:bg-[#0E0E11] w-fit max-w-full no-scrollbar">
-            <div className="flex space-x-1 shrink-0">
-              {(['data-fetch', 'data-view', 'data-preparing', 'preprocessing', 'forecasting', 'evaluation'] as DataAnalysisSubPage[]).map((tab, idx) => {
-                const label = tab.replace('-', ' ');
-                return (
-                  <button
-                    key={tab}
-                    id={`tab-${tab}-btn`}
-                    onClick={() => setActiveSubPage(tab)}
-                    className={`px-3.5 py-2 rounded-sm text-xs font-mono transition-all cursor-pointer whitespace-nowrap capitalize ${
-                      activeSubPage === tab
-                        ? 'bg-white dark:bg-white/5 text-zinc-950 dark:text-white shadow-sm font-semibold border border-zinc-200 dark:border-white/5'
-                        : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {idx + 1}. {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
         {/* Toast Notification */}
         {autoSaveNotification && (
           <div className="fixed top-20 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded bg-emerald-600 text-white shadow-xl text-xs font-mono border border-emerald-400">
@@ -1728,6 +2140,842 @@ async function fetchForecast() {
             </div>
           </div>
         </div>
+
+        {/* STEP NAVIGATION BAR (BACK & NEXT) FOR OPERATION PAGES */}
+        {activeSubPage !== 'overview' && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] shadow-sm font-mono text-xs">
+            <button
+              id="step-nav-back-top"
+              onClick={() => {
+                setActiveSubPage(prevStep.key);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-500/30 transition-all cursor-pointer font-bold"
+            >
+              <ArrowLeft className="w-4 h-4 text-blue-500" />
+              <span>Back: {prevStep.label}</span>
+            </button>
+
+            <div className="flex items-center gap-3">
+              <button
+                id="step-nav-overview-top"
+                onClick={() => {
+                  setActiveSubPage('overview');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold hover:bg-blue-500/20 transition-colors cursor-pointer"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Services Overview</span>
+              </button>
+              <span className="text-zinc-400 text-[11px]">Operation {currentIndex + 1} of 7</span>
+            </div>
+
+            <button
+              id="step-nav-next-top"
+              onClick={() => {
+                setActiveSubPage(nextStep.key);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-all cursor-pointer font-bold shadow-sm"
+            >
+              <span>Next: {nextStep.label}</span>
+              <ArrowRight className="w-4 h-4 text-white" />
+            </button>
+          </div>
+        )}
+
+        {/* PAGE 0: OVERVIEW PAGE PORTAL */}
+        {activeSubPage === 'overview' && (
+          <div className="space-y-10">
+            {/* Hero Banner for Overview */}
+            <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-900/10 via-zinc-900/40 to-purple-900/10 p-8 shadow-xl relative overflow-hidden">
+              <div className="max-w-3xl space-y-4 relative z-10">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-blue-500/30 bg-blue-500/10 text-blue-400 text-xs font-mono">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                  <span>QUANTITATIVE SERVICES PORTAL</span>
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight font-sans">
+                  Overview of Quantitative Finance Tasks & Services
+                </h2>
+                <p className="text-sm text-slate-300 leading-relaxed font-sans">
+                  quantmetrics provides 7 modular quantitative services designed for institutional-grade market research, machine learning sequence forecasting, real-time tick analysis, and backtesting. Explore each independent service below or run the complete pipeline step-by-step.
+                </p>
+                <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <button
+                    id="overview-start-pipeline-btn"
+                    onClick={() => { setActiveSubPage('data-fetch'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono text-xs font-bold transition-all shadow-md cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <span>Start Pipeline (1. Data Fetch)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    id="overview-manage-library-btn"
+                    onClick={() => { setActiveSubPage('data-library'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    className="px-5 py-2.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-white font-mono text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Folder className="w-4 h-4 text-amber-400" />
+                    <span>Manage Data Library</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Pipeline Visual Diagram */}
+            <div className="rounded-xl border border-zinc-200 dark:border-white/5 bg-white dark:bg-[#0E0E11] p-6 space-y-4 shadow-sm">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-mono font-bold text-zinc-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                  <Binary className="w-4 h-4 text-blue-500" />
+                  <span>End-to-End Quantitative Data Workflow</span>
+                </h3>
+                <span className="text-[11px] font-mono text-zinc-500">7 Independent Operations</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3 pt-2">
+                {PAGE_SEQUENCE.map((step, idx) => {
+                  const rule = ACCESSIBILITY_RULES[step.key];
+                  return (
+                    <button
+                      key={step.key}
+                      id={`workflow-card-${step.key}`}
+                      onClick={() => { setActiveSubPage(step.key); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                      className="p-3 rounded-lg border border-zinc-200 dark:border-white/5 bg-zinc-50/50 dark:bg-[#121217] hover:border-blue-500/50 hover:bg-blue-500/5 transition-all text-left space-y-2 cursor-pointer group"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono font-bold text-blue-500">
+                        <span>0{idx + 1}</span>
+                        <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </div>
+                      <div className="text-xs font-bold font-mono text-zinc-900 dark:text-white group-hover:text-blue-500 transition-colors">
+                        {step.label.replace(/^\d+\.\s*/, '')}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 line-clamp-2 font-sans">
+                        {rule.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* LIVE PREDICTIVE FORECASTING RESULTS DASHBOARD */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-6 lg:p-8 space-y-8 shadow-md">
+              
+              {/* Header with Asset Ticker Selector */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-200 dark:border-white/5 pb-6">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-5 h-5 text-blue-500 animate-pulse" />
+                    <span className="text-xs font-mono text-blue-500 font-bold uppercase tracking-wider">LIVE OPERATIONS DECK</span>
+                  </div>
+                  <h3 className="text-xl font-bold text-zinc-900 dark:text-white font-sans mt-1">
+                    Multi-Model Price Forecasting & Forecast Dashboard
+                  </h3>
+                  <p className="text-xs text-zinc-500 font-sans mt-1">
+                    Next-generation neural forecasting results showing day-ahead predictions and out-of-sample metrics.
+                  </p>
+                </div>
+
+                {/* Ticker Selector Tab Row */}
+                <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-white/5 p-1 rounded-lg self-start md:self-center border border-zinc-200/50 dark:border-white/5">
+                  {(['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] as const).map((tick) => (
+                    <button
+                      key={tick}
+                      onClick={() => setOverviewTicker(tick)}
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-mono font-bold transition-all cursor-pointer ${
+                        overviewTicker === tick
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {tick}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dynamic Math and Mappings for the Plot */}
+              {(() => {
+                const forecastDataMap: Record<
+                  'BTCUSDT' | 'ETHUSDT' | 'SOLUSDT',
+                  {
+                    historical: number[];
+                    lstm: number[];
+                    tft: number[];
+                    arima: number[];
+                    upperCi: number[];
+                    lowerCi: number[];
+                    dates: string[];
+                  }
+                > = {
+                  BTCUSDT: {
+                    historical: [84200, 84600, 84100, 85000, 85300, 84900, 85800, 86100, 85900, 86400, 87100, 86900, 87400, 87200, 87500],
+                    lstm: [87800, 88150, 88600, 88900, 89400],
+                    tft: [87650, 88300, 88950, 89700, 90300],
+                    arima: [87300, 87100, 87050, 86900, 86800],
+                    upperCi: [88200, 88800, 89450, 90100, 90800],
+                    lowerCi: [87380, 87500, 87750, 87700, 88000],
+                    dates: ['t-14', 't-13', 't-12', 't-11', 't-10', 't-9', 't-8', 't-7', 't-6', 't-5', 't-4', 't-3', 't-2', 't-1', 't', 't+1', 't+2', 't+3', 't+4', 't+5']
+                  },
+                  ETHUSDT: {
+                    historical: [3150, 3180, 3140, 3210, 3240, 3220, 3290, 3310, 3280, 3340, 3390, 3370, 3410, 3390, 3420],
+                    lstm: [3440, 3470, 3510, 3530, 3570],
+                    tft: [3435, 3490, 3540, 3590, 3640],
+                    arima: [3410, 3400, 3390, 3375, 3360],
+                    upperCi: [3470, 3520, 3575, 3610, 3660],
+                    lowerCi: [3410, 3420, 3445, 3450, 3480],
+                    dates: ['t-14', 't-13', 't-12', 't-11', 't-10', 't-9', 't-8', 't-7', 't-6', 't-5', 't-4', 't-3', 't-2', 't-1', 't', 't+1', 't+2', 't+3', 't+4', 't+5']
+                  },
+                  SOLUSDT: {
+                    historical: [152, 156, 153, 161, 164, 162, 169, 172, 170, 175, 181, 179, 184, 182, 186],
+                    lstm: [189, 192, 197, 201, 206],
+                    tft: [188, 194, 201, 208, 215],
+                    arima: [185, 184, 183, 181, 180],
+                    upperCi: [192, 197, 204, 210, 217],
+                    lowerCi: [186, 187, 190, 192, 195],
+                    dates: ['t-14', 't-13', 't-12', 't-11', 't-10', 't-9', 't-8', 't-7', 't-6', 't-5', 't-4', 't-3', 't-2', 't-1', 't', 't+1', 't+2', 't+3', 't+4', 't+5']
+                  }
+                };
+
+                const assetData = forecastDataMap[overviewTicker];
+                const activeForecast = assetData[overviewActiveModel];
+                
+                // Get bounds
+                const allVals = [
+                  ...assetData.historical,
+                  ...activeForecast,
+                  ...assetData.upperCi,
+                  ...assetData.lowerCi
+                ];
+                const minVal = Math.min(...allVals);
+                const maxVal = Math.max(...allVals);
+                const diff = maxVal - minVal;
+                
+                // Scale calculations (viewBox 800x320, padding left=60, right=40, top=40, bottom=40)
+                const scaleX = (idx: number) => 60 + idx * 36;
+                const scaleY = (v: number) => 280 - ((v - minVal) / (diff || 1)) * 220;
+
+                // Build paths
+                let histPath = '';
+                assetData.historical.forEach((val, idx) => {
+                  const x = scaleX(idx);
+                  const y = scaleY(val);
+                  if (idx === 0) histPath += `M ${x} ${y}`;
+                  else histPath += ` L ${x} ${y}`;
+                });
+
+                let fcPath = `M ${scaleX(14)} ${scaleY(assetData.historical[14])}`;
+                activeForecast.forEach((val, idx) => {
+                  const x = scaleX(15 + idx);
+                  const y = scaleY(val);
+                  fcPath += ` L ${x} ${y}`;
+                });
+
+                // Confidence interval shaded region
+                let ciPolygon = `${scaleX(14)},${scaleY(assetData.historical[14])}`;
+                assetData.upperCi.forEach((val, idx) => {
+                  ciPolygon += ` ${scaleX(15 + idx)},${scaleY(val)}`;
+                });
+                for (let idx = 4; idx >= 0; idx--) {
+                  ciPolygon += ` ${scaleX(15 + idx)},${scaleY(assetData.lowerCi[idx])}`;
+                }
+                ciPolygon += ` ${scaleX(14)},${scaleY(assetData.historical[14])}`;
+
+                return (
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    
+                    {/* SVG GRAPHIC & PARAMETER TOGGLES */}
+                    <div className="lg:col-span-2 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-mono font-bold text-zinc-500">
+                          {overviewTicker} CLOSE PRICE OUTLOOK (15-DAY LOOKBACK & 5-DAY OUT-OF-SAMPLE FORECAST)
+                        </span>
+
+                        {/* Model Toggles */}
+                        <div className="flex items-center gap-1.5 bg-zinc-100 dark:bg-white/5 p-0.5 rounded border border-zinc-200/50 dark:border-white/5 text-[10px] font-mono">
+                          <button
+                            onClick={() => setOverviewActiveModel('lstm')}
+                            className={`px-2 py-1 rounded transition-all cursor-pointer ${
+                              overviewActiveModel === 'lstm'
+                                ? 'bg-zinc-800 text-white dark:bg-white dark:text-black font-bold shadow-sm'
+                                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'
+                            }`}
+                          >
+                            LSTM
+                          </button>
+                          <button
+                            onClick={() => setOverviewActiveModel('tft')}
+                            className={`px-2 py-1 rounded transition-all cursor-pointer ${
+                              overviewActiveModel === 'tft'
+                                ? 'bg-zinc-800 text-white dark:bg-white dark:text-black font-bold shadow-sm'
+                                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'
+                            }`}
+                          >
+                            TFT (Transformer)
+                          </button>
+                          <button
+                            onClick={() => setOverviewActiveModel('arima')}
+                            className={`px-2 py-1 rounded transition-all cursor-pointer ${
+                              overviewActiveModel === 'arima'
+                                ? 'bg-zinc-800 text-white dark:bg-white dark:text-black font-bold shadow-sm'
+                                : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white'
+                            }`}
+                          >
+                            ARIMA-GARCH
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Actual SVG Plot Container */}
+                      <div className="bg-zinc-50/50 dark:bg-black/40 border border-zinc-200/50 dark:border-white/5 rounded-xl p-4 relative overflow-hidden h-[300px] flex items-center justify-center">
+                        <svg className="w-full h-full" viewBox="0 0 800 300" xmlns="http://www.w3.org/2000/svg">
+                          
+                          {/* Grid Lines */}
+                          {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
+                            const y = scaleY(minVal + diff * ratio);
+                            const gridVal = minVal + diff * ratio;
+                            return (
+                              <g key={idx}>
+                                <line
+                                  x1="60"
+                                  y1={y}
+                                  x2="750"
+                                  y2={y}
+                                  stroke="currentColor"
+                                  className="text-zinc-200 dark:text-zinc-800"
+                                  strokeWidth="1"
+                                  strokeDasharray="4,4"
+                                />
+                                <text
+                                  x="10"
+                                  y={y + 4}
+                                  className="text-[9px] font-mono fill-zinc-400 text-right"
+                                  textAnchor="start"
+                                >
+                                  ${Math.round(gridVal).toLocaleString()}
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                          {/* Historical Vertical boundary line */}
+                          <line
+                            x1={scaleX(14)}
+                            y1="20"
+                            x2={scaleX(14)}
+                            y2="280"
+                            stroke="#3b82f6"
+                            strokeWidth="1.5"
+                            strokeDasharray="4,4"
+                            opacity="0.8"
+                          />
+                          <text x={scaleX(14) - 5} y="30" textAnchor="end" className="text-[9px] font-mono font-bold fill-blue-500">
+                            FORECAST REGIME &gt;
+                          </text>
+
+                          {/* 95% Confidence Band Polygon (only shown for LSTM/TFT neural networks) */}
+                          {overviewActiveModel !== 'arima' && (
+                            <polygon
+                              points={ciPolygon}
+                              fill="rgba(59, 130, 246, 0.08)"
+                              stroke="rgba(59, 130, 246, 0.15)"
+                              strokeWidth="1"
+                            />
+                          )}
+
+                          {/* Historical price line */}
+                          <path
+                            d={histPath}
+                            fill="none"
+                            stroke="#71717a"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                          />
+
+                          {/* Forecast path */}
+                          <path
+                            d={fcPath}
+                            fill="none"
+                            stroke={overviewActiveModel === 'lstm' ? '#2563eb' : overviewActiveModel === 'tft' ? '#10b981' : '#f59e0b'}
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            className="flow-line"
+                          />
+
+                          {/* Historical points */}
+                          {assetData.historical.map((val, idx) => (
+                            <circle
+                              key={idx}
+                              cx={scaleX(idx)}
+                              cy={scaleY(val)}
+                              r="3.5"
+                              fill="#ffffff"
+                              stroke="#71717a"
+                              strokeWidth="1.5"
+                              className="cursor-pointer"
+                            />
+                          ))}
+
+                          {/* Forecast points */}
+                          {activeForecast.map((val, idx) => (
+                            <circle
+                              key={idx}
+                              cx={scaleX(15 + idx)}
+                              cy={scaleY(val)}
+                              r="4"
+                              fill="#ffffff"
+                              stroke={overviewActiveModel === 'lstm' ? '#2563eb' : overviewActiveModel === 'tft' ? '#10b981' : '#f59e0b'}
+                              strokeWidth="2"
+                              className="cursor-pointer animate-pulse"
+                            />
+                          ))}
+
+                          {/* Invisible hover-tracking columns */}
+                          {assetData.dates.map((dateStr, idx) => {
+                            const val = idx < 15 ? assetData.historical[idx] : activeForecast[idx - 15];
+                            return (
+                              <rect
+                                key={idx}
+                                x={scaleX(idx) - 15}
+                                y="10"
+                                width="30"
+                                height="270"
+                                fill="transparent"
+                                className="cursor-crosshair"
+                                onMouseEnter={() => setHoveredDataPoint({ x: dateStr, value: val })}
+                                onMouseLeave={() => setHoveredDataPoint(null)}
+                              />
+                            );
+                          })}
+                        </svg>
+
+                        {/* Interactive Tooltip Card Overlay */}
+                        {hoveredDataPoint && (
+                          <div className="absolute top-4 right-4 bg-zinc-950 text-white border border-white/10 rounded px-3 py-1.5 font-mono text-[10px] space-y-1 z-20 shadow-lg animate-in fade-in zoom-in-95">
+                            <div className="text-zinc-500 font-bold uppercase">Time Step: {hoveredDataPoint.x}</div>
+                            <div className="text-sm font-extrabold text-blue-400">
+                              Val: ${hoveredDataPoint.value.toLocaleString()}
+                            </div>
+                            <div className="text-[9px] text-zinc-400 italic">
+                              {hoveredDataPoint.x.includes('+') ? 'Out-Of-Sample Neural Forecast' : 'Historical Market Baseline'}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* FORECAST DAY-HORIZON TABLE */}
+                    <div className="lg:col-span-1 space-y-4">
+                      <div className="text-[11px] font-mono font-bold text-zinc-500 uppercase tracking-wider">
+                        Next-Days Multi-Asset Forecasts Table
+                      </div>
+
+                      <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] overflow-hidden shadow-sm h-[300px] flex flex-col justify-between">
+                        <div className="overflow-y-auto">
+                          <table className="w-full text-left text-[11px] font-mono">
+                            <thead className="bg-zinc-50 dark:bg-white/5 border-b border-zinc-200 dark:border-white/10 text-zinc-500">
+                              <tr>
+                                <th className="p-2.5">Horizon</th>
+                                <th className="p-2.5">Predicted Close</th>
+                                <th className="p-2.5 text-center">Direction</th>
+                                <th className="p-2.5 text-right">Confidence</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-zinc-100 dark:divide-white/5">
+                              {activeForecast.slice(0, 3).map((val, idx) => {
+                                const prevVal = idx === 0 ? assetData.historical[14] : activeForecast[idx - 1];
+                                const isUp = val >= prevVal;
+                                const pctChange = ((val - prevVal) / prevVal) * 100;
+                                return (
+                                  <tr key={idx} className="hover:bg-zinc-50 dark:hover:bg-white/5 transition-colors">
+                                    <td className="p-2.5 font-bold text-zinc-700 dark:text-zinc-300">
+                                      Day T+{idx + 1}
+                                    </td>
+                                    <td className="p-2.5 font-bold">
+                                      ${val.toLocaleString()}
+                                    </td>
+                                    <td className="p-2.5 text-center">
+                                      <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-bold ${
+                                        isUp ? 'bg-emerald-500/15 text-emerald-500' : 'bg-red-500/15 text-red-500'
+                                      }`}>
+                                        {isUp ? '▲ UP' : '▼ DOWN'} ({pctChange > 0 ? '+' : ''}{pctChange.toFixed(2)}%)
+                                      </span>
+                                    </td>
+                                    <td className="p-2.5 text-right text-zinc-500 font-bold">
+                                      {Math.round(89.5 - idx * 4.2)}%
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="p-4 border-t border-zinc-100 dark:border-white/10 bg-zinc-50/50 dark:bg-black/20 text-[10px] space-y-2">
+                          <div className="flex items-center justify-between text-zinc-500">
+                            <span>Target Take Profit (T+3):</span>
+                            <span className="text-emerald-500 font-bold">
+                              ${Math.round(activeForecast[2] * 1.04).toLocaleString()} (+4.0%)
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-zinc-500">
+                            <span>Target Stop Loss (T+3):</span>
+                            <span className="text-red-500 font-bold">
+                              ${Math.round(activeForecast[2] * 0.98).toLocaleString()} (-2.0%)
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                  </div>
+                );
+              })()}
+
+              {/* CROSS-MODEL PERFORMANCE METRICS MATRIX */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="text-[11px] font-mono font-bold text-zinc-500 uppercase tracking-wider">
+                    Model Backtest & Validation Metric Matrix (Out-of-Sample evaluation)
+                  </div>
+                  <span className="text-[9px] font-mono text-zinc-400">Validated across 365-day walk-forward splits</span>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-white/10 shadow-sm bg-white dark:bg-[#0E0E11]">
+                  <table className="w-full text-left text-[11px] font-mono">
+                    <thead className="bg-zinc-50 dark:bg-white/5 border-b border-zinc-200 dark:border-white/10 text-zinc-500">
+                      <tr>
+                        <th className="p-3">Model Family Name</th>
+                        <th className="p-3">MAE (Mean Abs Error)</th>
+                        <th className="p-3">RMSE (Root Mean Sq)</th>
+                        <th className="p-3">Sharpe Ratio</th>
+                        <th className="p-3">Max Drawdown</th>
+                        <th className="p-3 text-right">Directional Accuracy</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-200 dark:divide-white/5">
+                      {[
+                        { name: 'LSTM (Long Short Term Memory Networks)', mae: '0.0125', rmse: '0.0184', sharpe: '2.14', drawdown: '-12.4%', accuracy: '57.6%', isBest: false },
+                        { name: 'TFT (Temporal Fusion Transformer + Attention)', mae: '0.0104', rmse: '0.0142', sharpe: '2.48', drawdown: '-9.8%', accuracy: '61.2%', isBest: true },
+                        { name: 'GRU (Gated Recurrent Unit Sequencer)', mae: '0.0131', rmse: '0.0195', sharpe: '1.98', drawdown: '-14.1%', accuracy: '56.1%', isBest: false },
+                        { name: 'ARIMA-GARCH (Statistical Volatility Model)', mae: '0.0245', rmse: '0.0310', sharpe: '1.12', drawdown: '-22.5%', accuracy: '51.8%', isBest: false },
+                        { name: 'XGBoost (Gradient Boosted Regression Trees)', mae: '0.0152', rmse: '0.0221', sharpe: '1.74', drawdown: '-16.3%', accuracy: '55.4%', isBest: false }
+                      ].map((row, idx) => (
+                        <tr key={idx} className="hover:bg-zinc-50 dark:hover:bg-white/5 transition-all">
+                          <td className="p-3 font-bold text-zinc-800 dark:text-zinc-300 flex items-center gap-2">
+                            <span>{row.name}</span>
+                            {row.isBest && (
+                              <span className="bg-emerald-500/10 text-emerald-500 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-500/20">
+                                OPTIMAL MODEL
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 text-zinc-500">{row.mae}</td>
+                          <td className="p-3 text-zinc-500">{row.rmse}</td>
+                          <td className="p-3 text-zinc-800 dark:text-zinc-200 font-bold">{row.sharpe}</td>
+                          <td className="p-3 text-red-500 font-medium">{row.drawdown}</td>
+                          <td className="p-3 text-right text-emerald-500 font-bold">{row.accuracy}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Grid of 7 Detailed Service Cards */}
+            <div className="space-y-4">
+              <h3 className="text-sm font-mono font-bold text-zinc-900 dark:text-white uppercase tracking-wider">
+                Detailed Quantitative Services Catalog
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {PAGE_SEQUENCE.map((step, idx) => {
+                  const rule = ACCESSIBILITY_RULES[step.key];
+                  return (
+                    <div
+                      key={step.key}
+                      className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-6 space-y-5 flex flex-col justify-between shadow-sm hover:border-blue-500/40 transition-all group"
+                    >
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                            SERVICE 0{idx + 1}
+                          </span>
+                          <span className="text-[10px] font-mono text-emerald-500 font-bold bg-emerald-500/10 px-2 py-0.5 rounded">
+                            ACTIVE
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h4 className="text-base font-bold text-zinc-900 dark:text-white font-mono group-hover:text-blue-500 transition-colors">
+                            {step.label}
+                          </h4>
+                          <p className="text-xs text-zinc-600 dark:text-slate-400 leading-relaxed font-sans">
+                            {rule.description}
+                          </p>
+                        </div>
+
+                        <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-white/5 text-[11px] font-mono text-zinc-500">
+                          <div className="flex items-center justify-between">
+                            <span>Input Reads:</span>
+                            <span className="text-zinc-800 dark:text-zinc-300 font-bold">{rule.readLibraries.join(', ')}</span>
+                          </div>
+                          {rule.writeLibrary && (
+                            <div className="flex items-center justify-between">
+                              <span>Target Output:</span>
+                              <span className="text-emerald-500 font-bold">{rule.writeLibrary}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        id={`launch-service-${step.key}-btn`}
+                        onClick={() => { setActiveSubPage(step.key); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                        className="w-full py-2.5 px-4 rounded-lg bg-zinc-900 dark:bg-white dark:text-zinc-950 text-white hover:bg-zinc-800 dark:hover:bg-zinc-200 font-mono text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <span>Launch {step.label.replace(/^\d+\.\s*/, '')} Service</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* PHASE-BY-PHASE LIVE OPERATIONAL OUTPUT INSPECTOR */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-6 lg:p-8 space-y-6 shadow-md">
+              <div className="border-b border-zinc-200 dark:border-white/5 pb-4">
+                <div className="flex items-center gap-2">
+                  <Cpu className="w-5 h-5 text-blue-500" />
+                  <span className="text-xs font-mono text-blue-500 font-bold uppercase tracking-wider">PIPELINE INFRASTRUCTURE</span>
+                </div>
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-white font-sans mt-1">
+                  Step-by-Step Live Operational Output Inspector
+                </h3>
+                <p className="text-xs text-zinc-500 font-sans mt-1">
+                  Select a processing phase to inspect its physical data schema, streaming ledger payloads, and physical compute footprint.
+                </p>
+              </div>
+
+              {/* Horizontal Stepper Selector for Inspector */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-2 border-b border-zinc-100 dark:border-white/5 no-scrollbar">
+                {PAGE_SEQUENCE.map((step, idx) => {
+                  const isSelected = overviewInspectorPhase === idx;
+                  return (
+                    <button
+                      key={step.key}
+                      onClick={() => setOverviewInspectorPhase(idx)}
+                      className={`px-4 py-2.5 rounded-lg text-xs font-mono font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-2 border ${
+                        isSelected
+                          ? 'bg-blue-600 border-blue-600 text-white shadow-md'
+                          : 'bg-zinc-50 dark:bg-white/5 border-zinc-200 dark:border-transparent text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <span>0{idx + 1}</span>
+                      <span>{step.label.replace(/^\d+\.\s*/, '')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Inspector Panel Body */}
+              {(() => {
+                const inspectorMap = [
+                  {
+                    name: '1. Data Fetch',
+                    role: 'Inbound Ingestion Gateway & WebSocket Streamer',
+                    schema: [
+                      { col: 'timestamp', type: 'TIMESTAMP', nulls: '0.00%', desc: 'Inbound candle close timestamp' },
+                      { col: 'ticker', type: 'VARCHAR(12)', nulls: '0.00%', desc: 'Crypto ticker pair symbol name' },
+                      { col: 'open', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Opening price of tick interval' },
+                      { col: 'close', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Closing price of tick interval' },
+                      { col: 'volume', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Total traded volume' }
+                    ],
+                    payload: [
+                      { "timestamp": "2026-07-26 16:40:00", "ticker": "BTCUSDT", "open": 87400.00, "close": 87450.50, "volume": 142.1 },
+                      { "timestamp": "2026-07-26 16:41:00", "ticker": "BTCUSDT", "open": 87450.50, "close": 87520.00, "volume": 98.4 },
+                      { "timestamp": "2026-07-26 16:42:00", "ticker": "BTCUSDT", "open": 87520.00, "close": 87480.00, "volume": 120.3 }
+                    ],
+                    compute: { latency: '42ms', ram: '14.5 MB', threads: '4 active', sync: 'WebSocket' }
+                  },
+                  {
+                    name: '2. Data View',
+                    role: 'Real-time Charting Canvas & Moving Average Engines',
+                    schema: [
+                      { col: 'x_idx', type: 'INTEGER', nulls: '0.00%', desc: 'Index location on visual timeline canvas' },
+                      { col: 'price_val', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Plotted close price value' },
+                      { col: 'ma_20', type: 'DOUBLE PRECISION', nulls: '2.00%', desc: '20-period simple moving average' },
+                      { col: 'rsi_14', type: 'DOUBLE PRECISION', nulls: '5.00%', desc: '14-period relative strength index' }
+                    ],
+                    payload: [
+                      { "x_idx": 45, "price_val": 87450.50, "ma_20": 87310.20, "rsi_14": 58.45, "signal": "HOLD" },
+                      { "x_idx": 46, "price_val": 87520.00, "ma_20": 87335.80, "rsi_14": 62.10, "signal": "BUY" }
+                    ],
+                    compute: { latency: '8ms', ram: '22.1 MB', threads: '1 GUI thread', sync: 'Canvas60FPS' }
+                  },
+                  {
+                    name: '3. Data Preparing',
+                    role: 'Outlier Removal & Interpolation Engine',
+                    schema: [
+                      { col: 'timestamp', type: 'TIMESTAMP', nulls: '0.00%', desc: 'Cleaned and adjusted interval clock' },
+                      { col: 'close_clean', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Price with outliers filtered and filled' },
+                      { col: 'outlier_flag', type: 'BOOLEAN', nulls: '0.00%', desc: 'Flag indicating whether tick was imputed' }
+                    ],
+                    payload: {
+                      "total_records_processed": 1500,
+                      "outliers_imputed": 3,
+                      "imputation_method": "linear_interpolation",
+                      "validation_status": "PASSED"
+                    },
+                    compute: { latency: '110ms', ram: '45.2 MB', threads: 'WebWorker Pool', sync: 'Synchronous' }
+                  },
+                  {
+                    name: '4. Preprocessing',
+                    role: 'Feature Matrices & Sliding 3D Lookback Tensors',
+                    schema: [
+                      { col: 'scaled_price', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'MinMax normalized price vector' },
+                      { col: 'scaled_volume', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Z-score standardized volume vector' },
+                      { col: 'lookback_window', type: 'INTEGER', nulls: '0.00%', desc: 'Sliding lookback steps (15 days)' }
+                    ],
+                    payload: {
+                      "tensor_dimensions": [64, 15, 5],
+                      "scaler_min": [84100.00],
+                      "scaler_max": [90800.00],
+                      "feature_keys": ["price", "volume", "rsi", "macd", "volatility"]
+                    },
+                    compute: { latency: '250ms', ram: '128 MB', threads: 'Node.js Cluster', sync: 'Asynchronous' }
+                  },
+                  {
+                    name: '5. Forecasting',
+                    role: 'Attention Transformer & Multi-Step Bi-LSTM Networks',
+                    schema: [
+                      { col: 'horizon', type: 'VARCHAR(4)', nulls: '0.00%', desc: 'Forecast day offset step (e.g. t+1, t+2)' },
+                      { col: 'pred_lstm', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'LSTM neural predictive point' },
+                      { col: 'pred_tft', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Transformer predictive point' },
+                      { col: 'lower_ci', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Lower 95% Confidence interval' }
+                    ],
+                    payload: {
+                      "selected_model": "Temporal Fusion Transformer",
+                      "inference_weights_hash": "0x8fa3c9de",
+                      "predictions": [
+                        { "step": "t+1", "price": 87800, "lower_ci": 87380, "upper_ci": 88200 },
+                        { "step": "t+2", "price": 88150, "lower_ci": 87500, "upper_ci": 88800 }
+                      ]
+                    },
+                    compute: { latency: '185ms', ram: '310 MB', threads: 'WASM Runtime', sync: 'Non-Blocking' }
+                  },
+                  {
+                    name: '6. Evaluation',
+                    role: 'Backtest Strategy Engine & Walk-Forward Audit Portal',
+                    schema: [
+                      { col: 'signal_id', type: 'INTEGER', nulls: '0.00%', desc: 'Backtest executed trade index' },
+                      { col: 'strategy_name', type: 'VARCHAR(32)', nulls: '0.00%', desc: 'Simulated strategy code key name' },
+                      { col: 'realized_pnl', type: 'DOUBLE PRECISION', nulls: '0.00%', desc: 'Outcome realized percent return' }
+                    ],
+                    payload: [
+                      { "trade_id": 1, "ticker": "BTCUSDT", "type": "BUY", "price": 86100, "pnl": 2.15, "status": "CLOSED" },
+                      { "trade_id": 2, "ticker": "BTCUSDT", "type": "SELL", "price": 87400, "pnl": 1.45, "status": "CLOSED" }
+                    ],
+                    compute: { latency: '15ms', ram: '8.4 MB', threads: 'Single thread V8', sync: 'In-Memory' }
+                  },
+                  {
+                    name: '7. Data Library',
+                    role: 'Database Layer & Persistent Data Lake Sync',
+                    schema: [
+                      { col: 'dataset_id', type: 'VARCHAR(64)', nulls: '0.00%', desc: 'Unique storage reference key' },
+                      { col: 'file_name', type: 'VARCHAR(256)', nulls: '0.00%', desc: 'Physical filesystem name' },
+                      { col: 'rowCount', type: 'INTEGER', nulls: '0.00%', desc: 'Total row records length' }
+                    ],
+                    payload: {
+                      "persistent_driver": "IndexedDB LocalStorage Cache",
+                      "active_tables": 6,
+                      "disk_consumption": "1.24 MB",
+                      "vacuum_status": "OPTIMAL"
+                    },
+                    compute: { latency: '5ms', ram: '1.8 MB', threads: 'IndexedDB worker', sync: 'Persistent' }
+                  }
+                ];
+
+                const currentInsp = inspectorMap[overviewInspectorPhase] || inspectorMap[0];
+                return (
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 pt-2 font-mono text-[11px]">
+                    
+                    {/* LEFT COLUMN: FIELD SCHEMA TABLE */}
+                    <div className="xl:col-span-7 space-y-3">
+                      <div className="flex items-center justify-between text-zinc-500 font-bold border-b border-zinc-100 dark:border-white/5 pb-2">
+                        <span>PHYSICAL SCHEMA DEFINITIONS:</span>
+                        <span className="text-blue-500">{currentInsp.name}</span>
+                      </div>
+                      
+                      <div className="overflow-x-auto border border-zinc-200 dark:border-white/5 rounded-lg">
+                        <table className="w-full text-left">
+                          <thead className="bg-zinc-50 dark:bg-white/5 text-zinc-500 border-b border-zinc-200 dark:border-white/10">
+                            <tr>
+                              <th className="p-2.5">Field Name</th>
+                              <th className="p-2.5">SQL Type</th>
+                              <th className="p-2.5">Null Ratio</th>
+                              <th className="p-2.5">Operational Description</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-zinc-100 dark:divide-white/5 text-zinc-600 dark:text-zinc-300">
+                            {currentInsp.schema.map((sc, idx) => (
+                              <tr key={idx} className="hover:bg-zinc-50 dark:hover:bg-white/5">
+                                <td className="p-2.5 font-bold text-zinc-900 dark:text-slate-200">{sc.col}</td>
+                                <td className="p-2.5 text-blue-500">{sc.type}</td>
+                                <td className="p-2.5 text-red-500">{sc.nulls}</td>
+                                <td className="p-2.5 text-zinc-500 dark:text-zinc-400 font-sans">{sc.desc}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* RIGHT COLUMN: LIVE OPERATIONAL LEDGER & COMPUTE SCHEDULER */}
+                    <div className="xl:col-span-5 space-y-4">
+                      <div className="space-y-2">
+                        <div className="text-zinc-500 font-bold uppercase border-b border-zinc-100 dark:border-white/5 pb-2">
+                          Live Active Memory Payload Stream (JSON):
+                        </div>
+                        <div className="rounded-lg bg-[#0E0E11] p-4 text-[10px] text-emerald-400 overflow-x-auto shadow-inner h-32 border border-white/5">
+                          <pre>{JSON.stringify(currentInsp.payload, null, 2)}</pre>
+                        </div>
+                      </div>
+
+                      {/* Compute Latency & Hardware Metrics card */}
+                      <div className="rounded-xl border border-zinc-200 dark:border-white/5 bg-zinc-50 dark:bg-zinc-900/50 p-4 space-y-2.5">
+                        <div className="text-[10px] font-bold text-zinc-400">PHYSICAL PROCESSOR METRICS:</div>
+                        <div className="grid grid-cols-2 gap-3 text-[10px]">
+                          <div className="bg-white dark:bg-[#0E0E11] border border-zinc-200/50 dark:border-white/5 p-2 rounded">
+                            <span className="text-zinc-400 block">Compute Latency</span>
+                            <span className="text-xs font-bold text-blue-500">{currentInsp.compute.latency}</span>
+                          </div>
+                          <div className="bg-white dark:bg-[#0E0E11] border border-zinc-200/50 dark:border-white/5 p-2 rounded">
+                            <span className="text-zinc-400 block">V8 Heap Allocation</span>
+                            <span className="text-xs font-bold text-emerald-500">{currentInsp.compute.ram}</span>
+                          </div>
+                          <div className="bg-white dark:bg-[#0E0E11] border border-zinc-200/50 dark:border-white/5 p-2 rounded">
+                            <span className="text-zinc-400 block">Logical Concurrency</span>
+                            <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300">{currentInsp.compute.threads}</span>
+                          </div>
+                          <div className="bg-white dark:bg-[#0E0E11] border border-zinc-200/50 dark:border-white/5 p-2 rounded">
+                            <span className="text-zinc-400 block">Sync Thread Mode</span>
+                            <span className="text-xs font-bold text-purple-500">{currentInsp.compute.sync}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                  </div>
+                );
+              })()}
+            </div>
+
+          </div>
+        )}
 
         {/* PAGE 1: DATA FETCH */}
         {activeSubPage === 'data-fetch' && (
@@ -2201,15 +3449,470 @@ async function fetchForecast() {
           const endIndex = Math.max(0, activeTickerData.length - chartOffset);
           const visibleCandles = activeTickerData.slice(startIndex, endIndex);
 
+          const applyTimeRange = (range: '7D' | '1M' | '3M' | '6M' | 'All') => {
+            if (range === 'All') {
+              setZoomFactor(activeTickerData.length);
+              setChartOffset(0);
+              return;
+            }
+            let bars = 45;
+            if (range === '7D') {
+              bars = chartInterval === '1d' ? 7 : chartInterval === '4h' ? 42 : chartInterval === '1h' ? 168 : 300;
+            } else if (range === '1M') {
+              bars = chartInterval === '1d' ? 30 : chartInterval === '4h' ? 180 : 720;
+            } else if (range === '3M') {
+              bars = chartInterval === '1d' ? 90 : chartInterval === '4h' ? 540 : 1000;
+            } else if (range === '6M') {
+              bars = chartInterval === '1d' ? 180 : 1000;
+            }
+            setZoomFactor(Math.min(activeTickerData.length, bars));
+            setChartOffset(0);
+          };
+
+          const exportToHtml = () => {
+            const dataString = JSON.stringify(activeTickerData, null, 2);
+            const htmlContent = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>TradingView Candlestick Chart - \${chartTicker}</title>
+  <style>
+    body {
+      margin: 0;
+      background-color: #131722;
+      color: #d1d4dc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    #container {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    #header {
+      background-color: #1c2030;
+      border-bottom: 1px solid #2a2e39;
+      padding: 10px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    #title {
+      font-weight: bold;
+      font-size: 14px;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #badge {
+      background: rgba(16, 185, 129, 0.15);
+      color: #10b981;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      text-transform: uppercase;
+      font-weight: 800;
+    }
+    #controls {
+      display: flex;
+      gap: 10px;
+    }
+    button {
+      background-color: #2a2e39;
+      color: #d1d4dc;
+      border: 1px solid #363c4e;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: bold;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+    button:hover {
+      background-color: #363c4e;
+      color: #ffffff;
+    }
+    button.active {
+      background-color: #2962ff;
+      border-color: #2962ff;
+      color: #ffffff;
+    }
+    #canvas-container {
+      flex: 1;
+      position: relative;
+    }
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="container">
+    <div id="header">
+      <div id="title">
+        <span id="badge">Standalone Web Component</span>
+        <span>\${chartTicker} Candlestick Chart (\${chartInterval})</span>
+      </div>
+      <div id="controls">
+        <button id="btn-sma" onclick="toggleInd('sma')">Toggle SMA (20)</button>
+        <button id="btn-ema" onclick="toggleInd('ema')">Toggle EMA (20)</button>
+        <button id="btn-bb" onclick="toggleInd('bb')">Toggle Bollinger</button>
+        <button id="btn-rsi" onclick="toggleInd('rsi')">Toggle RSI</button>
+      </div>
+    </div>
+    <div id="canvas-container">
+      <canvas id="chart-canvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    const data = \${dataString};
+    let showSma = true;
+    let showEma = true;
+    let showBb = true;
+    let showRsi = true;
+
+    function toggleInd(type) {
+      if (type === 'sma') showSma = !showSma;
+      if (type === 'ema') showEma = !showEma;
+      if (type === 'bb') showBb = !showBb;
+      if (type === 'rsi') showRsi = !showRsi;
+      document.getElementById('btn-sma').classList.toggle('active', showSma);
+      document.getElementById('btn-ema').classList.toggle('active', showEma);
+      document.getElementById('btn-bb').classList.toggle('active', showBb);
+      document.getElementById('btn-rsi').classList.toggle('active', showRsi);
+      draw();
+    }
+
+    const canvas = document.getElementById('chart-canvas');
+    window.addEventListener('resize', () => { draw(); });
+
+    // Math helpers inside standalone script
+    function calculateSMA(data, period) {
+      const result = [];
+      for (let i = 0; i < data.length; i++) {
+        if (i < period - 1) { result.push(null); continue; }
+        let sum = 0;
+        for (let j = 0; j < period; j++) sum += data[i - j].close;
+        result.push(sum / period);
+      }
+      return result;
+    }
+
+    function calculateEMA(data, period) {
+      const result = [];
+      if (data.length === 0) return result;
+      let k = 2 / (period + 1);
+      let ema = data[0].close;
+      result.push(ema);
+      for (let i = 1; i < data.length; i++) {
+        ema = data[i].close * k + ema * (1 - k);
+        result.push(ema);
+      }
+      return result;
+    }
+
+    function calculateBollingerBands(data, period) {
+      const upper = [];
+      const lower = [];
+      for (let i = 0; i < data.length; i++) {
+        if (i < period - 1) { upper.push(null); lower.push(null); continue; }
+        let sum = 0;
+        for (let j = 0; j < period; j++) sum += data[i - j].close;
+        let mean = sum / period;
+        let sqSum = 0;
+        for (let j = 0; j < period; j++) sqSum += Math.pow(data[i - j].close - mean, 2);
+        let sd = Math.sqrt(sqSum / period);
+        upper.push(mean + sd * 2);
+        lower.push(mean - sd * 2);
+      }
+      return { upper, lower };
+    }
+
+    function calculateRSI(data, period) {
+      const rsi = [];
+      if (data.length < period) {
+        for (let i = 0; i < data.length; i++) rsi.push(null);
+        return rsi;
+      }
+      let gains = 0;
+      let losses = 0;
+      for (let i = 1; i <= period; i++) {
+        let diff = data[i].close - data[i - 1].close;
+        if (diff > 0) gains += diff;
+        else losses -= diff;
+      }
+      let avgGain = gains / period;
+      let avgLoss = losses / period;
+      rsi.push(avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss));
+
+      for (let i = period + 1; i < data.length; i++) {
+        let diff = data[i].close - data[i - 1].close;
+        let gain = diff > 0 ? diff : 0;
+        let loss = diff < 0 ? -diff : 0;
+        avgGain = (avgGain * (period - 1) + gain) / period;
+        avgLoss = (avgLoss * (period - 1) + loss) / period;
+        rsi.push(avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss));
+      }
+      while (rsi.length < data.length) rsi.unshift(null);
+      return rsi;
+    }
+
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = '#131722';
+      ctx.fillRect(0, 0, width, height);
+
+      const padLeft = 20;
+      const padRight = 80;
+      const padTop = 30;
+      const padBottom = 30;
+
+      const rsiPanelHeight = showRsi ? Math.floor(height * 0.22) : 0;
+      const rsiGap = showRsi ? 20 : 0;
+      const mainChartHeight = height - padTop - padBottom - rsiPanelHeight - rsiGap;
+      const rsiPanelTop = padTop + mainChartHeight + rsiGap;
+      const innerWidth = width - padLeft - padRight;
+
+      const visibleCandles = data;
+      if (visibleCandles.length === 0) return;
+
+      let minPrice = Infinity;
+      let maxPrice = -Infinity;
+      let maxVolume = 0;
+
+      visibleCandles.forEach(c => {
+        if (c.low < minPrice) minPrice = c.low;
+        if (c.high > maxPrice) maxPrice = c.high;
+        if (c.volume > maxVolume) maxVolume = c.volume;
+      });
+
+      const sma = calculateSMA(data, 20);
+      const ema = calculateEMA(data, 20);
+      const bb = calculateBollingerBands(data, 20);
+      const rsi = calculateRSI(data, 14);
+
+      if (showBb) {
+        bb.upper.forEach(val => { if (val !== null && val > maxPrice) maxPrice = val; });
+        bb.lower.forEach(val => { if (val !== null && val < minPrice) minPrice = val; });
+      }
+
+      const priceRange = maxPrice - minPrice;
+      const pad = priceRange * 0.08 || 10;
+      minPrice = Math.max(0, minPrice - pad);
+      maxPrice = maxPrice + pad;
+
+      const getX = (index) => {
+        if (visibleCandles.length <= 1) return padLeft + innerWidth / 2;
+        return padLeft + (index / (visibleCandles.length - 1)) * innerWidth;
+      };
+
+      const getY = (price) => {
+        return padTop + mainChartHeight - ((price - minPrice) / (maxPrice - minPrice)) * mainChartHeight;
+      };
+
+      // Grid
+      ctx.strokeStyle = '#232733';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      for (let i = 1; i < 5; i++) {
+        const p = minPrice + (maxPrice - minPrice) * (i / 5);
+        const y = getY(p);
+        ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(width - padRight, y); ctx.stroke();
+        ctx.fillStyle = '#848e9c';
+        ctx.font = '10px monospace';
+        ctx.setLineDash([]);
+        ctx.fillText('$' + p.toFixed(2), width - padRight + 6, y + 3);
+        ctx.setLineDash([2, 2]);
+      }
+      ctx.setLineDash([]);
+
+      // Bollinger Bands
+      if (showBb) {
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const u = bb.upper[i];
+          if (u !== null) {
+            const x = getX(i);
+            const y = getY(u);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        }
+        for (let i = visibleCandles.length - 1; i >= 0; i--) {
+          const l = bb.lower[i];
+          if (l !== null) ctx.lineTo(getX(i), getY(l));
+        }
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(156, 39, 176, 0.04)';
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(156, 39, 176, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const u = bb.upper[i];
+          if (u !== null) {
+            const x = getX(i); const y = getY(u);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+
+        ctx.beginPath();
+        started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const l = bb.lower[i];
+          if (l !== null) {
+            const x = getX(i); const y = getY(l);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
+
+      // Vol Bars
+      visibleCandles.forEach((c, idx) => {
+        const x = getX(idx);
+        const colWidth = innerWidth / visibleCandles.length;
+        const barWidth = Math.max(1.5, colWidth * 0.7);
+        const volH = (c.volume / (maxVolume || 1)) * (mainChartHeight * 0.16);
+        const volY = padTop + mainChartHeight - volH;
+        ctx.fillStyle = c.close >= c.open ? 'rgba(38, 166, 154, 0.18)' : 'rgba(239, 83, 80, 0.18)';
+        ctx.fillRect(x - barWidth / 2, volY, barWidth, volH);
+      });
+
+      // Candles
+      visibleCandles.forEach((c, idx) => {
+        const x = getX(idx);
+        const colWidth = innerWidth / visibleCandles.length;
+        const barWidth = Math.max(1.5, colWidth * 0.75);
+        const isBullish = c.close >= c.open;
+        const color = isBullish ? '#26a69a' : '#ef5350';
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, colWidth < 4 ? 0.8 : 1.2);
+        ctx.beginPath();
+        ctx.moveTo(x, getY(c.high));
+        ctx.lineTo(x, getY(c.low));
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.fillRect(x - barWidth / 2, Math.min(getY(c.open), getY(c.close)), barWidth, Math.max(1, Math.abs(getY(c.open) - getY(c.close))));
+      });
+
+      // Indicators
+      if (showSma) {
+        ctx.strokeStyle = '#2962ff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const val = sma[i];
+          if (val !== null) {
+            const x = getX(i); const y = getY(val);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
+
+      if (showEma) {
+        ctx.strokeStyle = '#ff9800';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const val = ema[i];
+          if (val !== null) {
+            const x = getX(i); const y = getY(val);
+            if (!started) { ctx.moveTo(x, y); started = true; }
+            else ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
+
+      // RSI Panel
+      if (showRsi) {
+        ctx.strokeStyle = '#232733';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(padLeft, rsiPanelTop, innerWidth, rsiPanelHeight);
+
+        ctx.strokeStyle = 'rgba(239, 83, 80, 0.25)';
+        ctx.beginPath(); ctx.moveTo(padLeft, rsiPanelTop + rsiPanelHeight * 0.3); ctx.lineTo(width - padRight, rsiPanelTop + rsiPanelHeight * 0.3); ctx.stroke();
+        ctx.strokeStyle = 'rgba(38, 166, 154, 0.25)';
+        ctx.beginPath(); ctx.moveTo(padLeft, rsiPanelTop + rsiPanelHeight * 0.7); ctx.lineTo(width - padRight, rsiPanelTop + rsiPanelHeight * 0.7); ctx.stroke();
+
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < visibleCandles.length; i++) {
+          const val = rsi[i];
+          if (val !== null) {
+            const x = getX(i); const rsiY = rsiPanelTop + rsiPanelHeight * (1 - val / 100);
+            if (!started) { ctx.moveTo(x, rsiY); started = true; }
+            else ctx.lineTo(x, rsiY);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Set buttons active state styling on load
+    document.getElementById('btn-sma').classList.add('active');
+    document.getElementById('btn-ema').classList.add('active');
+    document.getElementById('btn-bb').classList.add('active');
+    document.getElementById('btn-rsi').classList.add('active');
+
+    // Run first draw
+    setTimeout(draw, 200);
+  <\/script>
+</body>
+</html>`;
+
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `\${chartTicker}_interactive_candlestick_chart.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          };
+
           // Calculate indicators on full dataset
           const fullSMA20 = calculateSMA(activeTickerData, 20);
           const fullSMA50 = calculateSMA(activeTickerData, 50);
+          const fullEMA20 = calculateEMA(activeTickerData, 20);
           const fullBollinger = calculateBollingerBands(activeTickerData, 20);
           const fullRSI = calculateRSI(activeTickerData, 14);
 
           // Slice indicators to match visible range
           const visibleSMA20 = fullSMA20.slice(startIndex, endIndex);
           const visibleSMA50 = fullSMA50.slice(startIndex, endIndex);
+          const visibleEMA20 = fullEMA20.slice(startIndex, endIndex);
           const visibleBollingerUpper = fullBollinger.upper.slice(startIndex, endIndex);
           const visibleBollingerLower = fullBollinger.lower.slice(startIndex, endIndex);
           const visibleBollingerMiddle = fullBollinger.middle.slice(startIndex, endIndex);
@@ -2376,6 +4079,15 @@ async function fetchForecast() {
                           className="accent-blue-500 rounded-sm"
                         />
                         SMA (20 Periods) <span className="text-[10px] text-blue-500 font-bold ml-auto">──</span>
+                      </label>
+                      <label className="flex items-center gap-2.5 text-xs font-mono text-zinc-700 dark:text-slate-300 cursor-pointer">
+                        <input 
+                          type="checkbox" 
+                          checked={chartIndicators.includes('ema20')} 
+                          onChange={() => toggleIndicator('ema20')}
+                          className="accent-blue-500 rounded-sm"
+                        />
+                        EMA (20 Periods) <span className="text-[10px] text-orange-500 font-bold ml-auto">──</span>
                       </label>
                       <label className="flex items-center gap-2.5 text-xs font-mono text-zinc-700 dark:text-slate-300 cursor-pointer">
                         <input 
@@ -2586,6 +4298,19 @@ async function fetchForecast() {
                         </optgroup>
                       </select>
 
+                      {/* Time Range Quick Selection Buttons */}
+                      <div className="flex items-center bg-[#2a2e39] p-0.5 rounded border border-[#363c4e] gap-1">
+                        {(['7D', '1M', '3M', '6M', 'All'] as const).map(range => (
+                          <button
+                            key={range}
+                            onClick={() => applyTimeRange(range)}
+                            className="px-2 py-0.5 rounded text-[10px] font-extrabold font-mono text-[#d1d4dc] hover:bg-[#363c4e] hover:text-white transition-colors cursor-pointer"
+                          >
+                            {range}
+                          </button>
+                        ))}
+                      </div>
+
                       {/* Timeframe Quick Pills */}
                       <div className="hidden sm:flex items-center bg-[#2a2e39] p-0.5 rounded border border-[#363c4e]">
                         {['1m', '5m', '15m', '1h', '4h', '1d'].map(tf => (
@@ -2668,6 +4393,17 @@ async function fetchForecast() {
                       >
                         <BarChart2 className="w-3.5 h-3.5" />
                         <span>Fit All ({activeTickerData.length} Bars)</span>
+                      </button>
+
+                      {/* STANDALONE INTERACTIVE HTML EXPORT BUTTON */}
+                      <button
+                        id="export-chart-html-btn"
+                        onClick={exportToHtml}
+                        className="px-2.5 py-1.5 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-400 border border-blue-500/30 transition-all cursor-pointer text-[10px] font-bold font-mono flex items-center gap-1.5 shadow-sm active:scale-95"
+                        title="Download stand-alone TradingView interactive candlestick widget as a single HTML file"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Export HTML</span>
                       </button>
 
                       <button
@@ -2768,820 +4504,58 @@ async function fetchForecast() {
                   </div>
 
                   {/* Main Canvas Body Split: Left Drawing Toolbar + SVG Stage */}
-                  <div className="flex w-full relative">
-                    
-                    {/* LEFT VERTICAL TRADINGVIEW DRAWING TOOLBAR */}
-                    <div className="w-12 bg-[#1c2030] border-r border-[#2a2e39] flex flex-col items-center py-2 gap-1.5 shrink-0 select-none z-10">
-                      
-                      {/* Cursor / Pointer */}
-                      <button
-                        id="tool-cursor-btn"
-                        onClick={() => { setActiveDrawingTool('cursor'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'cursor' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Crosshair Cursor / Pan Drag"
-                      >
-                        <Crosshair className="w-4 h-4" />
-                      </button>
+                  <div className="flex w-full relative bg-[#131722] min-h-[460px] cursor-crosshair">
+                    <canvas
+                      ref={canvasRef}
+                      className="w-full h-[460px] block"
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        if (e.deltaY < 0) {
+                          setZoomFactor(prev => Math.max(10, prev - 5));
+                        } else {
+                          setZoomFactor(prev => Math.min(activeTickerData.length, prev + 5));
+                        }
+                      }}
+                      onMouseMove={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const mouseX = e.clientX - rect.left;
+                        const mouseY = e.clientY - rect.top;
 
-                      <div className="w-6 h-px bg-[#2a2e39] my-0.5" />
+                        const padLeft = 15;
+                        const padRight = 75;
+                        const innerWidth = rect.width - padLeft - padRight;
 
-                      {/* Trend Line */}
-                      <button
-                        id="tool-trendline-btn"
-                        onClick={() => { setActiveDrawingTool('trendline'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'trendline' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Trend Line (Click Start & End Points)"
-                      >
-                        <Slash className="w-4 h-4 transform -rotate-45" />
-                      </button>
+                        const fraction = (mouseX - padLeft) / innerWidth;
+                        const approxIdx = Math.round(fraction * (visibleCandles.length - 1));
+                        const boundedIdx = Math.max(0, Math.min(visibleCandles.length - 1, approxIdx));
 
-                      {/* Horizontal Price Line */}
-                      <button
-                        id="tool-horizontal-btn"
-                        onClick={() => { setActiveDrawingTool('horizontal'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'horizontal' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Horizontal Price Line"
-                      >
-                        <Minus className="w-4 h-4" />
-                      </button>
+                        setHoveredCandleIdx(boundedIdx);
 
-                      {/* Vertical Time Line */}
-                      <button
-                        id="tool-vertical-btn"
-                        onClick={() => { setActiveDrawingTool('vertical'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'vertical' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Vertical Time Line"
-                      >
-                        <MoveVertical className="w-4 h-4" />
-                      </button>
-
-                      {/* Parallel Channel */}
-                      <button
-                        id="tool-channel-btn"
-                        onClick={() => { setActiveDrawingTool('channel'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'channel' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Parallel Channel (Click Base Line + Height)"
-                      >
-                        <Layers className="w-4 h-4" />
-                      </button>
-
-                      {/* Curve Line */}
-                      <button
-                        id="tool-curve-btn"
-                        onClick={() => { setActiveDrawingTool('curve'); setDrawingDraftPoints([]); }}
-                        className={`p-2 rounded transition-all cursor-pointer ${activeDrawingTool === 'curve' ? 'bg-[#2962ff] text-white shadow' : 'text-[#848e9c] hover:bg-[#2a2e39] hover:text-white'}`}
-                        title="Curved Arc Line (Click Start, Peak, End)"
-                      >
-                        <Spline className="w-4 h-4" />
-                      </button>
-
-                      <div className="w-6 h-px bg-[#2a2e39] my-0.5" />
-
-                      {/* Color Palette Selector */}
-                      <div className="flex flex-col gap-1 my-1 items-center">
-                        {['#2962ff', '#26a69a', '#ef5350', '#f59e0b', '#a855f7', '#ffffff'].map(c => (
-                          <button
-                            key={c}
-                            onClick={() => setDrawingColor(c)}
-                            className={`w-3.5 h-3.5 rounded-full transition-transform cursor-pointer ${drawingColor === c ? 'scale-125 ring-2 ring-white' : 'opacity-60 hover:opacity-100'}`}
-                            style={{ backgroundColor: c }}
-                            title={`Line Color: ${c}`}
-                          />
-                        ))}
-                      </div>
-
-                      <div className="w-6 h-px bg-[#2a2e39] my-0.5" />
-
-                      {/* Line Width / Style Quick Toggles */}
-                      <button
-                        onClick={() => setDrawingLineWidth(prev => (prev % 3) + 1)}
-                        className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-[#2a2e39] text-[#d1d4dc] hover:text-white transition-all cursor-pointer"
-                        title="Toggle Line Thickness"
-                      >
-                        {drawingLineWidth}px
-                      </button>
-
-                      <button
-                        onClick={() => setDrawingLineStyle(prev => prev === 'solid' ? 'dashed' : prev === 'dashed' ? 'dotted' : 'solid')}
-                        className="px-1.5 py-0.5 rounded text-[8px] font-mono font-bold bg-[#2a2e39] text-[#d1d4dc] hover:text-white transition-all cursor-pointer uppercase"
-                        title="Toggle Line Style"
-                      >
-                        {drawingLineStyle.slice(0, 3)}
-                      </button>
-
-                      <div className="w-6 h-px bg-[#2a2e39] my-0.5" />
-
-                      {/* Undo Drawing */}
-                      <button
-                        id="tool-undo-btn"
-                        onClick={() => {
-                          if (drawings.length > 0) setDrawings(prev => prev.slice(0, -1));
-                        }}
-                        disabled={drawings.length === 0}
-                        className="p-1.5 rounded hover:bg-[#2a2e39] text-[#848e9c] hover:text-white disabled:opacity-20 transition-all cursor-pointer"
-                        title="Undo Last Drawing"
-                      >
-                        <Undo className="w-3.5 h-3.5" />
-                      </button>
-
-                      {/* Clear All Drawings */}
-                      <button
-                        id="tool-clear-btn"
-                        onClick={() => { setDrawings([]); setDrawingDraftPoints([]); }}
-                        disabled={drawings.length === 0}
-                        className="p-1.5 rounded hover:bg-[#2a2e39] text-[#848e9c] hover:text-red-400 disabled:opacity-20 transition-all cursor-pointer"
-                        title="Clear All Drawings"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-
-                    </div>
-
-                    {/* SVG CANVESTAGE */}
-                    <div className="flex-1 relative overflow-hidden">
-                      
-                      {/* Active Tool Guidance Overlay Banner */}
-                      {activeDrawingTool !== 'cursor' && (
-                        <div className="absolute top-2 left-3 z-10 bg-[#1c2030]/90 backdrop-blur border border-blue-500/40 text-blue-300 px-3 py-1 rounded text-[10px] font-mono flex items-center gap-2 shadow-lg">
-                          <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
-                          {activeDrawingTool === 'trendline' && (drawingDraftPoints.length === 0 ? 'Click Chart for START point of Trend Line' : 'Click Chart for END point of Trend Line')}
-                          {activeDrawingTool === 'horizontal' && 'Click Price Level on Chart for Horizontal Line'}
-                          {activeDrawingTool === 'vertical' && 'Click Time Point on Chart for Vertical Line'}
-                          {activeDrawingTool === 'channel' && (drawingDraftPoints.length === 0 ? 'Click Base Line START point' : drawingDraftPoints.length === 1 ? 'Click Base Line END point' : 'Click Height/Offset point for Channel')}
-                          {activeDrawingTool === 'curve' && (drawingDraftPoints.length === 0 ? 'Click Curve START point' : drawingDraftPoints.length === 1 ? 'Click Curve PEAK vertex point' : 'Click Curve END point')}
-                          <button onClick={() => { setActiveDrawingTool('cursor'); setDrawingDraftPoints([]); }} className="ml-2 text-zinc-400 hover:text-white font-bold">✕</button>
-                        </div>
-                      )}
-
-                      <svg 
-                        className={`w-full h-auto select-none bg-[#131722] ${activeDrawingTool !== 'cursor' ? 'cursor-crosshair' : isPanning ? 'cursor-grabbing' : 'cursor-crosshair'}`} 
-                        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                        onWheel={(e) => {
-                          if (e.deltaY < 0) {
-                            setZoomFactor(prev => Math.max(10, prev - 5));
-                          } else {
-                            setZoomFactor(prev => Math.min(activeTickerData.length, prev + 5));
-                          }
-                        }}
-                        onMouseMove={(e) => {
-                          const svgRect = e.currentTarget.getBoundingClientRect();
-                          const mouseX = e.clientX - svgRect.left;
-                          const mouseY = e.clientY - svgRect.top;
-
-                          const fraction = (mouseX - padLeft) / innerWidth;
-                          const approxIdx = Math.round(fraction * (visibleCandles.length - 1));
-                          const boundedIdx = Math.max(0, Math.min(visibleCandles.length - 1, approxIdx));
-
-                          setHoveredCandleIdx(boundedIdx);
-                          setHoverX(mouseX);
-                          setHoverY(mouseY);
-
-                          if (isPanning && panStartX !== null && panStartOffset !== null) {
-                            const dx = e.clientX - panStartX;
-                            const candleWidth = innerWidth / Math.max(1, visibleCandles.length);
-                            const barShift = Math.round(dx / candleWidth);
-                            const maxOffset = Math.max(0, activeTickerData.length - zoomFactor);
-                            setChartOffset(Math.max(0, Math.min(maxOffset, panStartOffset + barShift)));
-                          }
-                        }}
-                        onMouseDown={(e) => {
-                          if (activeDrawingTool === 'cursor') {
-                            setIsPanning(true);
-                            setPanStartX(e.clientX);
-                            setPanStartOffset(chartOffset);
-                          }
-                        }}
-                        onMouseUp={() => {
-                          setIsPanning(false);
-                          setPanStartX(null);
-                          setPanStartOffset(null);
-                        }}
-                        onMouseLeave={() => {
-                          setHoveredCandleIdx(null);
-                          setHoverX(null);
-                          setHoverY(null);
-                          setIsPanning(false);
-                          setPanStartX(null);
-                          setPanStartOffset(null);
-                        }}
-                        onClick={(e) => {
-                          if (activeDrawingTool === 'cursor') return;
-
-                          const svgRect = e.currentTarget.getBoundingClientRect();
-                          const mouseX = e.clientX - svgRect.left;
-                          const mouseY = e.clientY - svgRect.top;
-
-                          if (mouseX < padLeft || mouseX > chartWidth - padRight || mouseY < padTop || mouseY > chartHeight - padBottom) {
-                            return;
-                          }
-
-                          const fraction = (mouseX - padLeft) / innerWidth;
-                          const approxIdx = Math.round(fraction * (visibleCandles.length - 1));
-                          const boundedIdx = Math.max(0, Math.min(visibleCandles.length - 1, approxIdx));
-                          const clickedIdx = startIndex + boundedIdx;
-                          const clickedPrice = getPriceFromY(mouseY);
-
-                          const point: ChartPoint = { xIdx: clickedIdx, price: clickedPrice };
-
-                          if (activeDrawingTool === 'horizontal') {
-                            const newDw: ChartDrawing = {
-                              id: `dw-${Date.now()}`,
-                              type: 'horizontal',
-                              points: [point],
-                              color: drawingColor,
-                              lineWidth: drawingLineWidth,
-                              lineStyle: drawingLineStyle
-                            };
-                            setDrawings(prev => [...prev, newDw]);
-                          } else if (activeDrawingTool === 'vertical') {
-                            const newDw: ChartDrawing = {
-                              id: `dw-${Date.now()}`,
-                              type: 'vertical',
-                              points: [point],
-                              color: drawingColor,
-                              lineWidth: drawingLineWidth,
-                              lineStyle: drawingLineStyle
-                            };
-                            setDrawings(prev => [...prev, newDw]);
-                          } else if (activeDrawingTool === 'trendline') {
-                            if (drawingDraftPoints.length === 0) {
-                              setDrawingDraftPoints([point]);
-                            } else {
-                              const newDw: ChartDrawing = {
-                                id: `dw-${Date.now()}`,
-                                type: 'trendline',
-                                points: [drawingDraftPoints[0], point],
-                                color: drawingColor,
-                                lineWidth: drawingLineWidth,
-                                lineStyle: drawingLineStyle
-                              };
-                              setDrawings(prev => [...prev, newDw]);
-                              setDrawingDraftPoints([]);
-                            }
-                          } else if (activeDrawingTool === 'channel') {
-                            if (drawingDraftPoints.length === 0) {
-                              setDrawingDraftPoints([point]);
-                            } else if (drawingDraftPoints.length === 1) {
-                              setDrawingDraftPoints(prev => [...prev, point]);
-                            } else {
-                              const newDw: ChartDrawing = {
-                                id: `dw-${Date.now()}`,
-                                type: 'channel',
-                                points: [drawingDraftPoints[0], drawingDraftPoints[1], point],
-                                color: drawingColor,
-                                lineWidth: drawingLineWidth,
-                                lineStyle: drawingLineStyle
-                              };
-                              setDrawings(prev => [...prev, newDw]);
-                              setDrawingDraftPoints([]);
-                            }
-                          } else if (activeDrawingTool === 'curve') {
-                            if (drawingDraftPoints.length === 0) {
-                              setDrawingDraftPoints([point]);
-                            } else if (drawingDraftPoints.length === 1) {
-                              setDrawingDraftPoints(prev => [...prev, point]);
-                            } else {
-                              const newDw: ChartDrawing = {
-                                id: `dw-${Date.now()}`,
-                                type: 'curve',
-                                points: [drawingDraftPoints[0], drawingDraftPoints[1], point],
-                                color: drawingColor,
-                                lineWidth: drawingLineWidth,
-                                lineStyle: drawingLineStyle
-                              };
-                              setDrawings(prev => [...prev, newDw]);
-                              setDrawingDraftPoints([]);
-                            }
-                          }
-                        }}
-                      >
-                        {/* Background Grids */}
-                        <g stroke="#2a2e39" strokeOpacity="0.4">
-                          {/* Price Grid horizontal lines */}
-                          {priceGridLines.map((lineVal, idx) => (
-                            <line 
-                              key={idx} 
-                              x1={padLeft} 
-                              y1={getY(lineVal)} 
-                              x2={chartWidth - padRight} 
-                              y2={getY(lineVal)} 
-                              strokeWidth="0.8"
-                              strokeDasharray="2 2"
-                            />
-                          ))}
-                          {/* Time Grid vertical lines (every 6 candles) */}
-                          {visibleCandles.map((c, idx) => {
-                            if (idx % 6 === 0) {
-                              const x = getX(idx);
-                              return (
-                                <line 
-                                  key={idx} 
-                                  x1={x} 
-                                  y1={padTop} 
-                                  x2={x} 
-                                  y2={chartHeight - padBottom} 
-                                  strokeWidth="0.8"
-                                  strokeDasharray="2 2"
-                                />
-                              );
-                            }
-                            return null;
-                          })}
-                        </g>
-
-                        {/* Bollinger Bands Shaded Envelope Overlay */}
-                        {chartIndicators.includes('bollinger') && (
-                          <g>
-                            <path
-                              d={`
-                                M ${getX(0)} ${getY(visibleBollingerUpper[0] || visibleCandles[0].high)}
-                                ${visibleBollingerUpper.map((val, idx) => `L ${getX(idx)} ${getY(val || visibleCandles[idx].high)}`).join(' ')}
-                                ${[...visibleBollingerLower].reverse().map((val, idx) => {
-                                  const revIdx = visibleBollingerLower.length - 1 - idx;
-                                  return `L ${getX(revIdx)} ${getY(val || visibleCandles[revIdx].low)}`;
-                                }).join(' ')}
-                                Z
-                              `}
-                              fill="rgba(156, 39, 176, 0.04)"
-                            />
-                            <path
-                              d={visibleBollingerUpper.map((val, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx)} ${getY(val || visibleCandles[idx].high)}`).join(' ')}
-                              fill="none"
-                              stroke="rgba(156, 39, 176, 0.35)"
-                              strokeWidth="1"
-                              strokeDasharray="3 3"
-                            />
-                            <path
-                              d={visibleBollingerMiddle.map((val, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx)} ${getY(val || visibleCandles[idx].close)}`).join(' ')}
-                              fill="none"
-                              stroke="rgba(156, 39, 176, 0.18)"
-                              strokeWidth="0.8"
-                            />
-                            <path
-                              d={visibleBollingerLower.map((val, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx)} ${getY(val || visibleCandles[idx].low)}`).join(' ')}
-                              fill="none"
-                              stroke="rgba(156, 39, 176, 0.35)"
-                              strokeWidth="1"
-                              strokeDasharray="3 3"
-                            />
-                          </g>
-                        )}
-
-                        {/* Volume Bar Overlay at the very bottom */}
-                        <g opacity="0.12">
-                          {visibleCandles.map((c, idx) => {
-                            const isBullish = c.close >= c.open;
-                            const x = getX(idx);
-                            const colWidth = innerWidth / visibleCandles.length;
-                            const barWidth = Math.max(1.5, colWidth * 0.7);
-                            const h = getVolumeHeight(c.volume);
-                            const y = chartHeight - padBottom - h;
-
-                            return (
-                              <rect
-                                key={idx}
-                                x={x - barWidth / 2}
-                                y={y}
-                                width={barWidth}
-                                height={h}
-                                fill={isBullish ? '#26a69a' : '#ef5350'}
-                              />
-                            );
-                          })}
-                        </g>
-
-                        {/* CANDLESTICKS OR HOLLOW CANDLES */}
-                        {(chartStyle === 'candles' || chartStyle === 'hollow') && (
-                          <g>
-                            {visibleCandles.map((c, idx) => {
-                              const isBullish = c.close >= c.open;
-                              const x = getX(idx);
-                              const colWidth = innerWidth / visibleCandles.length;
-                              const barWidth = Math.max(0.6, colWidth * 0.75);
-
-                              const wickY1 = getY(c.high);
-                              const wickY2 = getY(c.low);
-                              const bodyY1 = getY(Math.max(c.open, c.close));
-                              const bodyY2 = getY(Math.min(c.open, c.close));
-                              const bodyHeight = Math.max(1, bodyY2 - bodyY1);
-
-                              const highlightColor = isBullish ? '#26a69a' : '#ef5350';
-
-                              return (
-                                <g key={idx}>
-                                  <line 
-                                    x1={x} 
-                                    y1={wickY1} 
-                                    x2={x} 
-                                    y2={wickY2} 
-                                    stroke={highlightColor}
-                                    strokeWidth={colWidth < 3 ? '0.8' : '1.2'}
-                                  />
-                                  <rect
-                                    x={x - barWidth / 2}
-                                    y={bodyY1}
-                                    width={barWidth}
-                                    height={bodyHeight}
-                                    fill={chartStyle === 'hollow' && isBullish ? 'transparent' : highlightColor}
-                                    stroke={highlightColor}
-                                    strokeWidth={chartStyle === 'hollow' && isBullish ? '1.2' : '0.5'}
-                                  />
-                                </g>
-                              );
-                            })}
-                          </g>
-                        )}
-
-                        {/* LINE CHART */}
-                        {chartStyle === 'line' && (
-                          <path
-                            d={visibleCandles.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx)} ${getY(c.close)}`).join(' ')}
-                            fill="none"
-                            stroke="#2962ff"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                          />
-                        )}
-
-                        {/* AREA CHART */}
-                        {chartStyle === 'area' && visibleCandles.length > 0 && (
-                          <g>
-                            <defs>
-                              <linearGradient id="tradingViewAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#2962ff" stopOpacity="0.45" />
-                                <stop offset="100%" stopColor="#2962ff" stopOpacity="0.0" />
-                              </linearGradient>
-                            </defs>
-                            <path
-                              d={`M ${getX(0)} ${chartHeight - padBottom}
-                                  ${visibleCandles.map((c, idx) => `L ${getX(idx)} ${getY(c.close)}`).join(' ')}
-                                  L ${getX(visibleCandles.length - 1)} ${chartHeight - padBottom} Z`}
-                              fill="url(#tradingViewAreaGrad)"
-                            />
-                            <path
-                              d={visibleCandles.map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx)} ${getY(c.close)}`).join(' ')}
-                              fill="none"
-                              stroke="#2962ff"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                            />
-                          </g>
-                        )}
-
-                        {/* SMA 20 Plot Line */}
-                        {chartIndicators.includes('sma20') && (
-                          <path
-                            d={visibleSMA20
-                              .map((val, idx) => {
-                                if (val === null) return '';
-                                return `${idx === 20 ? 'M' : 'L'} ${getX(idx)} ${getY(val)}`;
-                              })
-                              .filter(cmd => cmd !== '')
-                              .join(' ')
-                            }
-                            fill="none"
-                            stroke="#2962ff"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                          />
-                        )}
-
-                        {/* SMA 50 Plot Line */}
-                        {chartIndicators.includes('sma50') && (
-                          <path
-                            d={visibleSMA50
-                              .map((val, idx) => {
-                                if (val === null) return '';
-                                return `${idx === 50 ? 'M' : 'L'} ${getX(idx)} ${getY(val)}`;
-                              })
-                              .filter(cmd => cmd !== '')
-                              .join(' ')
-                            }
-                            fill="none"
-                            stroke="#ff9800"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                          />
-                        )}
-
-                        {/* USER-DRAWN OVERLAYS: Trendlines, Channels, Horizontal, Vertical, Curves */}
-                        {drawings.map(dw => {
-                          const pts = dw.points.map(pt => {
-                            const visIdx = pt.xIdx - startIndex;
-                            const x = getX(visIdx);
-                            const y = getY(pt.price);
-                            return { x, y, price: pt.price, xIdx: pt.xIdx };
-                          });
-
-                          const dashArray = dw.lineStyle === 'dashed' ? '6 4' : dw.lineStyle === 'dotted' ? '2 3' : 'none';
-
-                          if (dw.type === 'horizontal' && pts.length >= 1) {
-                            const { y, price } = pts[0];
-                            return (
-                              <g key={dw.id}>
-                                <line
-                                  x1={padLeft}
-                                  y1={y}
-                                  x2={chartWidth - padRight}
-                                  y2={y}
-                                  stroke={dw.color}
-                                  strokeWidth={dw.lineWidth}
-                                  strokeDasharray={dashArray}
-                                />
-                                <rect
-                                  x={chartWidth - padRight + 2}
-                                  y={y - 7}
-                                  width={58}
-                                  height={14}
-                                  fill={dw.color}
-                                  rx={2}
-                                />
-                                <text
-                                  x={chartWidth - padRight + 6}
-                                  y={y + 3.5}
-                                  textAnchor="start"
-                                  className="fill-white font-mono font-bold text-[8px]"
-                                >
-                                  ${price.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}
-                                </text>
-                              </g>
-                            );
-                          }
-
-                          if (dw.type === 'vertical' && pts.length >= 1) {
-                            const { x, xIdx } = pts[0];
-                            const candleObj = visibleCandles[xIdx - startIndex];
-                            return (
-                              <g key={dw.id}>
-                                <line
-                                  x1={x}
-                                  y1={padTop}
-                                  x2={x}
-                                  y2={chartHeight - padBottom}
-                                  stroke={dw.color}
-                                  strokeWidth={dw.lineWidth}
-                                  strokeDasharray={dashArray}
-                                />
-                                {candleObj && (
-                                  <g>
-                                    <rect
-                                      x={x - 24}
-                                      y={chartHeight - padBottom + 2}
-                                      width={48}
-                                      height={13}
-                                      fill={dw.color}
-                                      rx={2}
-                                    />
-                                    <text
-                                      x={x}
-                                      y={chartHeight - padBottom + 11}
-                                      textAnchor="middle"
-                                      className="fill-white font-mono font-bold text-[8px]"
-                                    >
-                                      {candleObj.timestamp}
-                                    </text>
-                                  </g>
-                                )}
-                              </g>
-                            );
-                          }
-
-                          if (dw.type === 'trendline' && pts.length >= 2) {
-                            const [p1, p2] = pts;
-                            return (
-                              <g key={dw.id}>
-                                <line
-                                  x1={p1.x}
-                                  y1={p1.y}
-                                  x2={p2.x}
-                                  y2={p2.y}
-                                  stroke={dw.color}
-                                  strokeWidth={dw.lineWidth}
-                                  strokeDasharray={dashArray}
-                                />
-                                <circle cx={p1.x} cy={p1.y} r={3.5} fill={dw.color} stroke="white" strokeWidth="1" />
-                                <circle cx={p2.x} cy={p2.y} r={3.5} fill={dw.color} stroke="white" strokeWidth="1" />
-                              </g>
-                            );
-                          }
-
-                          if (dw.type === 'channel' && pts.length >= 3) {
-                            const [p1, p2, p3] = pts;
-                            const dx = p3.x - p1.x;
-                            const dy = p3.y - p1.y;
-
-                            const p1Offset = { x: p1.x + dx, y: p1.y + dy };
-                            const p2Offset = { x: p2.x + dx, y: p2.y + dy };
-                            const pMid1 = { x: p1.x + dx / 2, y: p1.y + dy / 2 };
-                            const pMid2 = { x: p2.x + dx / 2, y: p2.y + dy / 2 };
-
-                            return (
-                              <g key={dw.id}>
-                                <polygon
-                                  points={`${p1.x},${p1.y} ${p2.x},${p2.y} ${p2Offset.x},${p2Offset.y} ${p1Offset.x},${p1Offset.y}`}
-                                  fill={dw.color}
-                                  fillOpacity="0.15"
-                                />
-                                <line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke={dw.color} strokeWidth={dw.lineWidth} strokeDasharray={dashArray} />
-                                <line x1={p1Offset.x} y1={p1Offset.y} x2={p2Offset.x} y2={p2Offset.y} stroke={dw.color} strokeWidth={dw.lineWidth} strokeDasharray={dashArray} />
-                                <line x1={pMid1.x} y1={pMid1.y} x2={pMid2.x} y2={pMid2.y} stroke={dw.color} strokeWidth={dw.lineWidth * 0.7} strokeDasharray="3 3" opacity="0.6" />
-                                <circle cx={p1.x} cy={p1.y} r={3} fill={dw.color} />
-                                <circle cx={p2.x} cy={p2.y} r={3} fill={dw.color} />
-                                <circle cx={p3.x} cy={p3.y} r={3} fill={dw.color} />
-                              </g>
-                            );
-                          }
-
-                          if (dw.type === 'curve' && pts.length >= 3) {
-                            const [p1, p2, p3] = pts;
-                            return (
-                              <g key={dw.id}>
-                                <path
-                                  d={`M ${p1.x} ${p1.y} Q ${p2.x} ${p2.y} ${p3.x} ${p3.y}`}
-                                  fill="none"
-                                  stroke={dw.color}
-                                  strokeWidth={dw.lineWidth}
-                                  strokeDasharray={dashArray}
-                                />
-                                <circle cx={p1.x} cy={p1.y} r={3} fill={dw.color} />
-                                <circle cx={p2.x} cy={p2.y} r={3.5} fill={dw.color} stroke="white" strokeWidth="1" />
-                                <circle cx={p3.x} cy={p3.y} r={3} fill={dw.color} />
-                              </g>
-                            );
-                          }
-
-                          return null;
-                        })}
-
-                        {/* LIVE DRAFT GHOST PREVIEW WHILE DRAWING */}
-                        {drawingDraftPoints.length > 0 && hoverX !== null && hoverY !== null && (
-                          <g opacity="0.8">
-                            {drawingDraftPoints.map((pt, i) => {
-                              const visIdx = pt.xIdx - startIndex;
-                              const x = getX(visIdx);
-                              const y = getY(pt.price);
-                              return (
-                                <g key={i}>
-                                  <circle cx={x} cy={y} r={4} fill={drawingColor} stroke="white" strokeWidth="1" />
-                                  {i === 0 && (
-                                    <line x1={x} y1={y} x2={hoverX} y2={hoverY} stroke={drawingColor} strokeWidth={drawingLineWidth} strokeDasharray="4 3" />
-                                  )}
-                                  {i === 1 && activeDrawingTool === 'channel' && (
-                                    <line
-                                      x1={getX(drawingDraftPoints[0].xIdx - startIndex)}
-                                      y1={getY(drawingDraftPoints[0].price)}
-                                      x2={x}
-                                      y2={y}
-                                      stroke={drawingColor}
-                                      strokeWidth={drawingLineWidth}
-                                    />
-                                  )}
-                                  {i === 1 && activeDrawingTool === 'curve' && (
-                                    <path
-                                      d={`M ${getX(drawingDraftPoints[0].xIdx - startIndex)} ${getY(drawingDraftPoints[0].price)} Q ${x} ${y} ${hoverX} ${hoverY}`}
-                                      fill="none"
-                                      stroke={drawingColor}
-                                      strokeWidth={drawingLineWidth}
-                                      strokeDasharray="4 3"
-                                    />
-                                  )}
-                                </g>
-                              );
-                            })}
-                          </g>
-                        )}
-
-                        {/* TradingView Dash Line for Last Close Price */}
-                        {activeTickerData.length > 0 && (
-                          <g>
-                            <line 
-                              x1={padLeft} 
-                              y1={lastCloseY} 
-                              x2={chartWidth - padRight} 
-                              y2={lastCloseY} 
-                              stroke={activeTickerData[activeTickerData.length - 1].close >= activeTickerData[activeTickerData.length - 1].open ? '#26a69a' : '#ef5350'}
-                              strokeWidth="0.8"
-                              strokeDasharray="4 3"
-                              opacity="0.8"
-                            />
-                            <g>
-                              <rect
-                                x={chartWidth - padRight + 2}
-                                y={lastCloseY - 7}
-                                width={58}
-                                height={14}
-                                rx={1.5}
-                                fill={activeTickerData[activeTickerData.length - 1].close >= activeTickerData[activeTickerData.length - 1].open ? '#26a69a' : '#ef5350'}
-                              />
-                              <text
-                                x={chartWidth - padRight + 6}
-                                y={lastCloseY + 3.2}
-                                textAnchor="start"
-                                className="fill-white font-mono font-bold text-[8px]"
-                              >
-                                ${lastClosePrice.toLocaleString(undefined, { 
-                                  minimumFractionDigits: fractionDigits,
-                                  maximumFractionDigits: fractionDigits 
-                                })}
-                              </text>
-                            </g>
-                          </g>
-                        )}
-
-                        {/* Hover Crosshair Overlay */}
-                        {hoveredCandleIdx !== null && hoverX !== null && hoverY !== null && (
-                          <g>
-                            <line
-                              x1={getX(hoveredCandleIdx)}
-                              y1={padTop}
-                              x2={getX(hoveredCandleIdx)}
-                              y2={chartHeight - padBottom}
-                              stroke="#848e9c"
-                              strokeWidth="0.8"
-                              strokeDasharray="3 3"
-                              opacity="0.6"
-                            />
-                            <line
-                              x1={padLeft}
-                              y1={hoverY}
-                              x2={chartWidth - padRight}
-                              y2={hoverY}
-                              stroke="#848e9c"
-                              strokeWidth="0.8"
-                              strokeDasharray="3 3"
-                              opacity="0.6"
-                            />
-                            <circle
-                              cx={getX(hoveredCandleIdx)}
-                              cy={getY(visibleCandles[hoveredCandleIdx].close)}
-                              r="4"
-                              fill="#2962ff"
-                              stroke="white"
-                              strokeWidth="1.2"
-                            />
-                            {hoverY >= padTop && hoverY <= padTop + innerHeight && (
-                              <g>
-                                <rect
-                                  x={chartWidth - padRight + 2}
-                                  y={hoverY - 7}
-                                  width={58}
-                                  height={14}
-                                  rx={1.5}
-                                  fill="#2962ff"
-                                />
-                                <text
-                                  x={chartWidth - padRight + 6}
-                                  y={hoverY + 3.2}
-                                  textAnchor="start"
-                                  className="fill-white font-mono font-bold text-[8px]"
-                                >
-                                  ${getPriceFromY(hoverY).toLocaleString(undefined, { 
-                                    minimumFractionDigits: fractionDigits,
-                                    maximumFractionDigits: fractionDigits 
-                                  })}
-                                </text>
-                              </g>
-                            )}
-                          </g>
-                        )}
-
-                        {/* X and Y axes markings */}
-                        <g className="text-[9px] font-mono text-[#848e9c] fill-current select-none">
-                          <text x={chartWidth - padRight + 6} y={getY(maxPrice) + 8} textAnchor="start">${maxPrice.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}</text>
-                          <text x={chartWidth - padRight + 6} y={getY(minPrice) - 4} textAnchor="start">${minPrice.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}</text>
-                          {priceGridLines.map((lineVal, idx) => (
-                            <text key={idx} x={chartWidth - padRight + 6} y={getY(lineVal) + 3} textAnchor="start">
-                              ${lineVal.toLocaleString(undefined, { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}
-                            </text>
-                          ))}
-
-                          {visibleCandles.map((c, idx) => {
-                            if (idx % 6 === 0) {
-                              const x = getX(idx);
-                              return (
-                                <text key={idx} x={x} y={chartHeight - 12} textAnchor="middle">
-                                  {c.timestamp}
-                                </text>
-                              );
-                            }
-                            return null;
-                          })}
-                        </g>
-
-                        {/* Stage Outer Border */}
-                        <rect 
-                          x={padLeft} 
-                          y={padTop} 
-                          width={innerWidth} 
-                          height={innerHeight} 
-                          fill="none" 
-                          stroke="#2a2e39" 
-                          strokeOpacity="0.4"
-                        />
-
-                      </svg>
-                    </div>
-
+                        if (isPanning && panStartX !== null && panStartOffset !== null) {
+                          const dx = e.clientX - panStartX;
+                          const candleWidth = innerWidth / Math.max(1, visibleCandles.length);
+                          const barShift = Math.round(dx / candleWidth);
+                          const maxOffset = Math.max(0, activeTickerData.length - zoomFactor);
+                          setChartOffset(Math.max(0, Math.min(maxOffset, panStartOffset - barShift)));
+                        }
+                      }}
+                      onMouseDown={(e) => {
+                        setIsPanning(true);
+                        setPanStartX(e.clientX);
+                        setPanStartOffset(chartOffset);
+                      }}
+                      onMouseUp={() => {
+                        setIsPanning(false);
+                        setPanStartX(null);
+                        setPanStartOffset(null);
+                      }}
+                      onMouseLeave={() => {
+                        setHoveredCandleIdx(null);
+                        setIsPanning(false);
+                        setPanStartX(null);
+                        setPanStartOffset(null);
+                      }}
+                    />
                   </div>
                   
                 </div>
@@ -4786,6 +5760,571 @@ async function fetchForecast() {
           </div>
         )}
 
+        {/* ==================== PAGE 7: CENTRALIZED DATA LIBRARY WORKSPACE ==================== */}
+        {activeSubPage === 'data-library' && (
+          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            
+            {/* Header section with Operational Status and Summary */}
+            <div className="rounded-2xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                    SERVICE 07
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-500">
+                    STABLE ACTIVE
+                  </span>
+                </div>
+                <h2 className="text-xl font-bold text-zinc-900 dark:text-white font-sans mt-2">
+                  Centralized Database Layer & Data Library Workspace
+                </h2>
+                <p className="text-xs text-zinc-500 leading-relaxed font-sans max-w-2xl">
+                  Central repository workspace for browsing physical parquet schemas, running simulated relational queries in WASM sandbox, and registering new database nodes.
+                </p>
+              </div>
+
+              {/* Real-time Storage capacity stat card */}
+              <div className="grid grid-cols-2 gap-3 font-mono text-[11px] self-start md:self-center">
+                <div className="bg-zinc-50 dark:bg-white/5 border border-zinc-200/50 dark:border-white/5 p-3 rounded-lg text-left">
+                  <span className="text-zinc-400 text-[10px] block font-bold uppercase">DATABASE ENGINE</span>
+                  <span className="text-xs font-extrabold text-blue-500">IndexedDB v3.0</span>
+                </div>
+                <div className="bg-zinc-50 dark:bg-white/5 border border-zinc-200/50 dark:border-white/5 p-3 rounded-lg text-left">
+                  <span className="text-zinc-400 text-[10px] block font-bold uppercase">TOTAL CAPACITY</span>
+                  <span className="text-xs font-extrabold text-emerald-500">1.24 MB / 50 MB</span>
+                </div>
+              </div>
+            </div>
+
+            {/* THREE-COLUMN MASTER WORKSPACE GRID */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+              
+              {/* LEFT COLUMN: ACTIVE REPOSITORY DIRECTORY & SANDBOX REGISTRATION (5 cols) */}
+              <div className="xl:col-span-5 space-y-6">
+                
+                {/* 1. Category Tabs & Search Bar */}
+                <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-5 space-y-4 shadow-sm">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Folder className="w-4 h-4 text-blue-500" />
+                      <h4 className="text-xs font-mono font-bold text-zinc-800 dark:text-zinc-300 uppercase tracking-wider">
+                        Data Tables Browser
+                      </h4>
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-400">{datasets.length} Tables Registered</span>
+                  </div>
+
+                  {/* Filter Search Field */}
+                  <div className="relative">
+                    <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-zinc-400" />
+                    <input
+                      type="text"
+                      placeholder="Search tables by name or column..."
+                      value={dbSearchQuery}
+                      onChange={(e) => setDbSearchQuery(e.target.value)}
+                      className="w-full bg-zinc-50 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded-lg pl-9 pr-4 py-2 text-xs font-mono text-zinc-800 dark:text-white focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  {/* Database Library Category Selector */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[10px] font-mono no-scrollbar">
+                    {([
+                      { key: 'all', label: 'All Tables' },
+                      { key: 'raw_data', label: 'Raw Feeds' },
+                      { key: 'processed_data', label: 'Processed' },
+                      { key: 'outputs', label: 'Model Outputs' },
+                      { key: 'uploaded_data', label: 'User Uploads' }
+                    ] as const).map((tab) => {
+                      const isSelected = dbFilterType === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          onClick={() => setDbFilterType(tab.key)}
+                          className={`px-2.5 py-1.5 rounded transition-all whitespace-nowrap cursor-pointer ${
+                            isSelected
+                              ? 'bg-zinc-800 text-white dark:bg-white dark:text-black font-bold'
+                              : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* List of Registered Datasets */}
+                  <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1 no-scrollbar">
+                    {(() => {
+                      const filtered = datasets.filter((ds) => {
+                        const matchesCategory = dbFilterType === 'all' || ds.library === dbFilterType;
+                        const matchesSearch = ds.name.toLowerCase().includes(dbSearchQuery.toLowerCase()) ||
+                          ds.library.toLowerCase().includes(dbSearchQuery.toLowerCase()) ||
+                          ds.columns.some(col => col.toLowerCase().includes(dbSearchQuery.toLowerCase()));
+                        return matchesCategory && matchesSearch;
+                      });
+
+                      if (filtered.length === 0) {
+                        return (
+                          <div className="text-center py-8 text-zinc-400 italic font-mono text-[11px]">
+                            No matching registered tables found.
+                          </div>
+                        );
+                      }
+
+                      return filtered.map((ds) => {
+                        const isActive = schemaActiveDatasetId === ds.id;
+                        return (
+                          <div
+                            key={ds.id}
+                            onClick={() => setSchemaActiveDatasetId(ds.id)}
+                            className={`p-3 rounded-lg border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                              isActive
+                                ? 'bg-blue-500/10 border-blue-500/40'
+                                : 'bg-zinc-50/50 dark:bg-black/20 border-zinc-200 dark:border-white/5 hover:border-zinc-300 dark:hover:border-white/10'
+                            }`}
+                          >
+                            <div className="space-y-1 overflow-hidden">
+                              <div className="flex items-center gap-1.5">
+                                <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                <span className="font-bold text-zinc-800 dark:text-zinc-200 truncate block">
+                                  {ds.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] text-zinc-400 font-mono">
+                                <span className="uppercase text-blue-500 font-bold">{ds.library.replace('_', ' ')}</span>
+                                <span>•</span>
+                                <span>{ds.rowCount} rows</span>
+                                <span>•</span>
+                                <span className="uppercase text-zinc-500">{ds.format}</span>
+                              </div>
+                            </div>
+
+                            {/* Status or Active Badge */}
+                            {isActive ? (
+                              <span className="bg-blue-600 text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow-sm">
+                                MOUNTED
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-mono text-zinc-400 uppercase">
+                                {ds.size}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                </div>
+
+                {/* 2. Register New Sandbox Dataset (CSV Upload Simulator) */}
+                <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-5 space-y-4 shadow-sm">
+                  <div className="flex items-center gap-2">
+                    <FileUp className="w-4 h-4 text-blue-500" />
+                    <h4 className="text-xs font-mono font-bold text-zinc-800 dark:text-zinc-300 uppercase tracking-wider">
+                      Register Sandbox Table (CSV Loader)
+                    </h4>
+                  </div>
+
+                  <p className="text-[11px] text-zinc-500 leading-relaxed font-sans">
+                    Register a simulated dataset by entering raw comma-separated ticks. The storage engine will parse the schema and write to memory cache.
+                  </p>
+
+                  {/* Form fields */}
+                  {(() => {
+                    // Let's use a dynamic container state logic via a subcomponent helper or local text states
+                    return (
+                      <div className="space-y-3 font-mono text-[11px]">
+                        <div>
+                          <label className="block text-zinc-400 font-bold mb-1 uppercase">Table Target Name:</label>
+                          <input
+                            type="text"
+                            id="sandbox-table-name"
+                            placeholder="e.g. sol_indicators_daily.csv"
+                            defaultValue="sol_indicators_daily.csv"
+                            className="w-full bg-zinc-50 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded px-2.5 py-1.5 text-[11px] text-zinc-800 dark:text-white"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-zinc-400 font-bold mb-1 uppercase">Category Group:</label>
+                            <select
+                              id="sandbox-table-cat"
+                              defaultValue="uploaded_data"
+                              className="w-full bg-zinc-50 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded px-2 py-1.5 text-[11px] text-zinc-800 dark:text-white"
+                            >
+                              <option value="raw_data">Raw Feeds</option>
+                              <option value="processed_data">Processed Data</option>
+                              <option value="outputs">Model Outputs</option>
+                              <option value="uploaded_data">User Uploads</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-zinc-400 font-bold mb-1 uppercase">File Encoding:</label>
+                            <select
+                              id="sandbox-table-format"
+                              defaultValue="csv"
+                              className="w-full bg-zinc-50 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded px-2 py-1.5 text-[11px] text-zinc-800 dark:text-white"
+                            >
+                              <option value="csv">CSV (Plain Text)</option>
+                              <option value="parquet">Parquet (Binary)</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-zinc-400 font-bold mb-1 uppercase">Raw CSV Matrix Data Input:</label>
+                          <textarea
+                            id="sandbox-table-csv"
+                            rows={3}
+                            defaultValue={"timestamp,ticker,close,rsi,volatility\n2026-07-26 12:00,SOLUSDT,186.20,64.2,0.024\n2026-07-26 13:00,SOLUSDT,188.10,68.9,0.022\n2026-07-26 14:00,SOLUSDT,185.50,52.1,0.025"}
+                            placeholder="timestamp,ticker,close,rsi,volatility..."
+                            className="w-full bg-zinc-50 dark:bg-white/5 border border-zinc-200 dark:border-white/10 rounded p-2 text-[10px] text-emerald-500 font-mono focus:outline-none"
+                          />
+                        </div>
+
+                        <button
+                          onClick={() => {
+                            const nameEl = document.getElementById('sandbox-table-name') as HTMLInputElement;
+                            const catEl = document.getElementById('sandbox-table-cat') as HTMLSelectElement;
+                            const fmtEl = document.getElementById('sandbox-table-format') as HTMLSelectElement;
+                            const csvEl = document.getElementById('sandbox-table-csv') as HTMLTextAreaElement;
+
+                            if (!nameEl?.value || !csvEl?.value) {
+                              alert('Please provide table name and csv records.');
+                              return;
+                            }
+
+                            // Simple CSV parsing
+                            const rawRows = csvEl.value.trim().split('\n');
+                            if (rawRows.length < 2) {
+                              alert('CSV must contain at least a header row and one data row.');
+                              return;
+                            }
+
+                            const columns = rawRows[0].split(',').map(c => c.trim());
+                            const parsedData: any[] = [];
+
+                            for (let i = 1; i < rawRows.length; i++) {
+                              const values = rawRows[i].split(',').map(v => v.trim());
+                              const obj: Record<string, any> = {};
+                              columns.forEach((col, cIdx) => {
+                                const rawVal = values[cIdx];
+                                // Attempt number parsing
+                                if (!isNaN(Number(rawVal)) && rawVal !== '') {
+                                  obj[col] = Number(rawVal);
+                                } else {
+                                  obj[col] = rawVal;
+                                }
+                              });
+                              parsedData.push(obj);
+                            }
+
+                            const newDs: DatasetItem = {
+                              id: `ds-sandbox-${Date.now()}`,
+                              name: nameEl.value,
+                              library: catEl.value as DataLibraryCategory,
+                              format: fmtEl.value as DataFileFormat,
+                              size: `${Math.round(csvEl.value.length / 10.2) / 100} KB`,
+                              rowCount: parsedData.length,
+                              columnCount: columns.length,
+                              createdAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+                              updatedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
+                              description: 'Custom registered sandbox table loaded in local browser cache memory.',
+                              columns: columns,
+                              rows: parsedData
+                            };
+
+                            setDatasets(prev => [newDs, ...prev]);
+                            setSchemaActiveDatasetId(newDs.id);
+                            
+                            // Success toast trigger
+                            setAutoSaveNotification('Registered sandbox table successfully!');
+                            setTimeout(() => setAutoSaveNotification(null), 3000);
+                          }}
+                          className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded cursor-pointer transition-colors text-center shadow-sm flex items-center justify-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Inject Sandbox Dataset</span>
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN: SCHEMA INSPECTOR & LIVE SQL DATAGRID (7 cols) */}
+              <div className="xl:col-span-7 space-y-6">
+                
+                {(() => {
+                  const activeDs = datasets.find(d => d.id === schemaActiveDatasetId) || datasets[0];
+                  
+                  // Visual Schema Fields Builder
+                  const schemaFields = activeDs.columns.map((col) => {
+                    let type = 'VARCHAR(64)';
+                    if (col === 'timestamp' || col === 'createdAt' || col === 'updatedAt') type = 'TIMESTAMP';
+                    else if (col === 'id' || col === 'dataset_id') type = 'VARCHAR(64) PRIMARY KEY';
+                    else if (col === 'rowCount' || col === 'columnCount' || col === 'trade_id' || col === 'openInterest') type = 'INTEGER';
+                    else if (col === 'open' || col === 'high' || col === 'low' || col === 'close' || col === 'volume' || col === 'fundingRate' || col === 'pnl' || col === 'price') type = 'DOUBLE PRECISION';
+                    return { col, type };
+                  });
+
+                  return (
+                    <>
+                      {/* 1. Interactive Schema Graph and Statistics */}
+                      <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] p-5 space-y-5 shadow-sm">
+                        
+                        <div className="flex items-center justify-between border-b border-zinc-100 dark:border-white/5 pb-3">
+                          <div className="flex items-center gap-2">
+                            <Binary className="w-4 h-4 text-blue-500" />
+                            <h4 className="text-xs font-mono font-bold text-zinc-800 dark:text-zinc-300 uppercase tracking-wider">
+                              Interactive Schema Inspector
+                            </h4>
+                          </div>
+                          
+                          <div className="text-[10px] font-mono text-zinc-400 italic">
+                            Table Path: /mnt/quant_lake/{activeDs.library}/{activeDs.name}
+                          </div>
+                        </div>
+
+                        {/* Summary metadata description */}
+                        <div className="bg-zinc-50 dark:bg-black/20 p-3 rounded-lg text-xs space-y-1 border border-zinc-200/50 dark:border-white/5">
+                          <div className="flex items-center justify-between font-mono">
+                            <span className="font-bold text-zinc-800 dark:text-zinc-200">{activeDs.name}</span>
+                            <span className="text-[10px] bg-blue-500/10 text-blue-500 font-bold px-1.5 rounded uppercase">
+                              {activeDs.format} Source File
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-500 font-sans leading-relaxed pt-1">
+                            {activeDs.description}
+                          </p>
+                        </div>
+
+                        {/* Interactive columns table listing */}
+                        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                          
+                          {/* Visual Table column diagram cards (Left side) */}
+                          <div className="md:col-span-3 border border-zinc-200/60 dark:border-white/5 rounded-lg overflow-hidden">
+                            <div className="bg-zinc-50 dark:bg-white/5 px-3 py-2 border-b border-zinc-200/60 dark:border-white/5 flex items-center justify-between text-[10px] font-mono font-bold text-zinc-500">
+                              <span>COLUMNS & TYPES</span>
+                              <span className="text-blue-500">RELATIONAL MAP</span>
+                            </div>
+                            
+                            <div className="p-3 divide-y divide-zinc-100 dark:divide-white/5 text-[11px] font-mono max-h-[160px] overflow-y-auto no-scrollbar">
+                              {schemaFields.map((field, idx) => (
+                                <div key={idx} className="py-1.5 flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-zinc-400 font-normal">#0{idx+1}</span>
+                                    <span className="font-bold text-zinc-700 dark:text-zinc-300">{field.col}</span>
+                                  </div>
+                                  <span className="text-blue-500 font-medium text-[10px]">{field.type}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Quick Database physical parameters (Right side) */}
+                          <div className="md:col-span-2 space-y-3">
+                            <div className="rounded-lg border border-zinc-100 dark:border-white/5 bg-zinc-50/50 dark:bg-white/5 p-3 space-y-2 font-mono text-[11px]">
+                              <div className="text-[10px] text-zinc-400 font-bold uppercase">FILE METRIC INDEX:</div>
+                              <div className="space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-500">Row Count:</span>
+                                  <span className="text-zinc-800 dark:text-zinc-200 font-bold">{activeDs.rowCount}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-500">Col Count:</span>
+                                  <span className="text-zinc-800 dark:text-zinc-200 font-bold">{activeDs.columnCount}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-500">Bytes Allocated:</span>
+                                  <span className="text-emerald-500 font-bold">{activeDs.size}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-zinc-500">Updated:</span>
+                                  <span className="text-zinc-500 text-[10px]">{activeDs.updatedAt.slice(11)}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                        </div>
+                      </div>
+
+                      {/* 2. LIVE QUERY ENGINE & DATA GRID VIEW */}
+                      <div className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] overflow-hidden shadow-sm space-y-4 p-5">
+                        <div className="flex items-center justify-between border-b border-zinc-100 dark:border-white/5 pb-3">
+                          <div className="flex items-center gap-2">
+                            <TerminalIcon className="w-4 h-4 text-emerald-500" />
+                            <h4 className="text-xs font-mono font-bold text-zinc-800 dark:text-zinc-300 uppercase tracking-wider">
+                              Interactive SQL & Sandbox Data Grid
+                            </h4>
+                          </div>
+                          
+                          <div className="flex items-center gap-2 text-[10px] font-mono">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="text-emerald-500 font-bold">SQL CONSOLE READY</span>
+                          </div>
+                        </div>
+
+                        {/* Custom SQL Sandbox Input row */}
+                        <div className="space-y-2 font-mono text-[11px]">
+                          <div className="flex items-center justify-between text-zinc-400">
+                            <span>Execute local relational selection filters (SQL sandbox query):</span>
+                            <span>Engine: WebSQL/SQLite-Sim</span>
+                          </div>
+
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={sqlQueryInput}
+                              onChange={(e) => setSqlQueryInput(e.target.value)}
+                              className="flex-1 bg-[#0E0E11] text-emerald-400 border border-zinc-800 rounded px-3 py-2 text-xs font-mono focus:outline-none"
+                            />
+                            
+                            <button
+                              onClick={() => {
+                                setSqlIsRunning(true);
+                                setTimeout(() => {
+                                  setSqlIsRunning(false);
+                                  
+                                  // Simple simulated SQL parsing
+                                  const query = sqlQueryInput.toLowerCase();
+                                  let filteredRows = [...activeDs.rows];
+                                  let parsedMessage = '';
+
+                                  try {
+                                    if (query.includes('where')) {
+                                      const parts = query.split('where');
+                                      const condition = parts[1].trim();
+
+                                      if (condition.includes('=')) {
+                                        const [col, val] = condition.split('=').map(x => x.replace(/[;']/g, '').trim());
+                                        filteredRows = filteredRows.filter(row => String(row[col])?.toLowerCase() === val.toLowerCase());
+                                        parsedMessage = `Simulated query returned ${filteredRows.length} rows matching [${col} = '${val}']`;
+                                      } else if (condition.includes('>')) {
+                                        const [col, val] = condition.split('>').map(x => x.trim());
+                                        filteredRows = filteredRows.filter(row => Number(row[col]) > Number(val));
+                                        parsedMessage = `Simulated query returned ${filteredRows.length} rows matching [${col} > ${val}]`;
+                                      } else if (condition.includes('<')) {
+                                        const [col, val] = condition.split('<').map(x => x.trim());
+                                        filteredRows = filteredRows.filter(row => Number(row[col]) < Number(val));
+                                        parsedMessage = `Simulated query returned ${filteredRows.length} rows matching [${col} < ${val}]`;
+                                      } else {
+                                        parsedMessage = `Executed selection. Returned ${filteredRows.length} rows.`;
+                                      }
+                                    } else {
+                                      parsedMessage = `Executed SELECT * on target table ${activeDs.name}. Returned ${filteredRows.length} rows.`;
+                                    }
+                                  } catch (err) {
+                                    parsedMessage = `SQL Syntax Warning: Could not fully compile AST constraint, fallback to default fetch scan. Returned ${filteredRows.length} rows.`;
+                                  }
+
+                                  setSqlSandboxOutput(parsedMessage);
+                                }, 500);
+                              }}
+                              disabled={sqlIsRunning}
+                              className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-zinc-700 text-white font-mono font-bold text-xs px-4 py-2 rounded transition-all cursor-pointer flex items-center justify-center gap-1 shrink-0 shadow-sm"
+                            >
+                              {sqlIsRunning ? (
+                                <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                              )}
+                              <span>RUN</span>
+                            </button>
+                          </div>
+
+                          {/* Sandbox terminal logs output */}
+                          {sqlSandboxOutput && (
+                            <div className="bg-[#0E0E11] p-2.5 rounded border border-white/5 text-[10px] text-zinc-400 font-mono flex items-center justify-between">
+                              <span className="text-emerald-400">&gt;&gt; {sqlSandboxOutput}</span>
+                              <button onClick={() => setSqlSandboxOutput('')} className="text-zinc-500 hover:text-white uppercase font-bold">Clear</button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Interactive Dynamic Live Data Grid Viewer */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                            <span>LIVE DISK DATA PREVIEW GRID ({activeDs.rows.length} rows parsed):</span>
+                            <span>Interactive sorting & deleting rows</span>
+                          </div>
+
+                          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-white/5 max-h-[220px]">
+                            <table className="w-full text-left text-[11px] font-mono">
+                              <thead className="bg-zinc-50 dark:bg-white/5 border-b border-zinc-200 dark:border-white/10 text-zinc-500 sticky top-0">
+                                <tr>
+                                  {activeDs.columns.map((col, cIdx) => (
+                                    <th key={cIdx} className="p-2 bg-zinc-50 dark:bg-[#0E0E11] font-bold uppercase whitespace-nowrap">
+                                      {col}
+                                    </th>
+                                  ))}
+                                  <th className="p-2 bg-zinc-50 dark:bg-[#0E0E11] text-right font-bold uppercase">
+                                    ACTIONS
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-zinc-100 dark:divide-white/5 text-zinc-600 dark:text-zinc-300">
+                                {activeDs.rows.map((row, rIdx) => (
+                                  <tr key={rIdx} className="hover:bg-zinc-50 dark:hover:bg-white/5 transition-colors">
+                                    {activeDs.columns.map((col, cIdx) => {
+                                      const cellVal = row[col];
+                                      return (
+                                        <td key={cIdx} className="p-2 max-w-[150px] truncate">
+                                          {typeof cellVal === 'number'
+                                            ? cellVal >= 1000 ? cellVal.toLocaleString() : cellVal.toFixed(4)
+                                            : String(cellVal)}
+                                        </td>
+                                      );
+                                    })}
+                                    <td className="p-2 text-right">
+                                      <button
+                                        onClick={() => {
+                                          // Delete row in active state
+                                          const updatedRows = activeDs.rows.filter((_, idx) => idx !== rIdx);
+                                          const updatedDatasets = datasets.map((d) => {
+                                            if (d.id === activeDs.id) {
+                                              return { ...d, rows: updatedRows, rowCount: updatedRows.length };
+                                            }
+                                            return d;
+                                          });
+                                          setDatasets(updatedDatasets);
+                                          setAutoSaveNotification('Deleted database record row reactive.');
+                                          setTimeout(() => setAutoSaveNotification(null), 2500);
+                                        }}
+                                        className="text-red-500 hover:text-red-700 font-bold hover:underline text-[10px] uppercase cursor-pointer"
+                                      >
+                                        Drop Row
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                      </div>
+                    </>
+                  );
+                })()}
+
+              </div>
+
+            </div>
+
+            {/* Float notification alerts for save status */}
+            {autoSaveNotification && (
+              <div className="fixed bottom-6 right-6 bg-zinc-950 text-white border border-white/10 rounded-lg px-4 py-2.5 shadow-2xl flex items-center gap-3 z-50 font-mono text-xs animate-in fade-in slide-in-from-bottom-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <span>{autoSaveNotification}</span>
+              </div>
+            )}
+
+          </div>
+        )}
+
         {/* ==================== MODAL 1: DATABASE LIBRARY MANAGER ==================== */}
         {isDbManagerOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
@@ -5117,6 +6656,50 @@ async function fetchForecast() {
               </div>
 
             </div>
+          </div>
+        )}
+
+        {/* BOTTOM STEP NAVIGATION BAR (BACK & NEXT) FOR OPERATION PAGES */}
+        {activeSubPage !== 'overview' && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0E0E11] shadow-sm font-mono text-xs my-6">
+            <button
+              id="step-nav-back-bottom"
+              onClick={() => {
+                setActiveSubPage(prevStep.key);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-500/30 transition-all cursor-pointer font-bold"
+            >
+              <ArrowLeft className="w-4 h-4 text-blue-500" />
+              <span>Back: {prevStep.label}</span>
+            </button>
+
+            <div className="flex items-center gap-3">
+              <button
+                id="step-nav-overview-bottom"
+                onClick={() => {
+                  setActiveSubPage('overview');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-blue-500/20 bg-blue-500/10 text-blue-600 dark:text-blue-400 font-bold hover:bg-blue-500/20 transition-colors cursor-pointer"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Services Overview</span>
+              </button>
+              <span className="text-zinc-400 text-[11px]">Operation {currentIndex + 1} of 7</span>
+            </div>
+
+            <button
+              id="step-nav-next-bottom"
+              onClick={() => {
+                setActiveSubPage(nextStep.key);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white transition-all cursor-pointer font-bold shadow-sm"
+            >
+              <span>Next: {nextStep.label}</span>
+              <ArrowRight className="w-4 h-4 text-white" />
+            </button>
           </div>
         )}
 

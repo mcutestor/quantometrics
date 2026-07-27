@@ -1,30 +1,71 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&display=swap');
 @import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   body {
-    @apply font-sans antialiased transition-colors duration-200 bg-zinc-50 dark:bg-[#09090B] text-zinc-950 dark:text-slate-300;
+    @apply font-sans antialiased transition-colors duration-200 bg-zinc-50 dark:bg-[#030303] text-zinc-900 dark:text-zinc-300;
+    line-height: 1.95 !important; /* Uniformly increased distance between lines globally */
   }
+
+  p {
+    @apply text-zinc-600 dark:text-zinc-400;
+    line-height: 1.95 !important; /* Ensures readable, airy text flow */
+    margin-bottom: 1.75rem !important;
+  }
+
+  h1 {
+    @apply tracking-tight font-extrabold text-zinc-950 dark:text-white mb-6;
+    line-height: 1.35 !important;
+  }
+
+  h2, h3 {
+    @apply tracking-tight font-bold text-zinc-900 dark:text-zinc-100 mb-5;
+    line-height: 1.4 !important;
+  }
+
+  li {
+    @apply text-zinc-600 dark:text-zinc-400;
+    line-height: 1.9 !important; /* Uniformly high list item spacing */
+    margin-bottom: 0.75rem !important;
+  }
+
+  code, pre {
+    @apply font-mono;
+    line-height: 1.7 !important;
+  }
+}
+
+/* Minimalist Modern Theme Utilities */
+.minimalist-card {
+  @apply rounded-xl border border-zinc-200/50 dark:border-white/5 bg-white dark:bg-[#09090B] shadow-[0_2px_8px_-3px_rgba(0,0,0,0.05)] dark:shadow-none transition-all duration-300;
+}
+
+.minimalist-button {
+  @apply px-4 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-mono font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer;
+}
+
+.minimalist-button-secondary {
+  @apply px-4 py-2 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-transparent hover:bg-zinc-50 dark:hover:bg-white/5 text-zinc-700 dark:text-zinc-300 text-xs font-mono font-bold uppercase tracking-wider transition-all duration-200 cursor-pointer;
 }
 
 /* Custom scrollbar for developer console style elements */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  @apply bg-zinc-300 dark:bg-zinc-800 rounded;
+  @apply bg-zinc-200 dark:bg-zinc-800/80 rounded-full;
 }
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-zinc-400 dark:bg-zinc-700;
+  @apply bg-zinc-300 dark:bg-zinc-700;
 }

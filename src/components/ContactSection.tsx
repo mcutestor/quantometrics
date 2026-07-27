@@ -82,7 +82,7 @@ export default function ContactSection() {
 
   return (
     <div className="bg-transparent min-h-screen text-zinc-950 dark:text-slate-300 transition-colors py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-[1800px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12">
         
         {/* Left Column: Information, Mock SSH, Support details */}
         <div className="space-y-8">

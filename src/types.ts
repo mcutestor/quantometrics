@@ -1,6 +1,21 @@
-export type PageType = 'home' | 'data-analysis' | 'docs' | 'blog' | 'contact';
+export type PageType = 
+  | 'home' 
+  | 'services'
+  | 'data-analysis' 
+  | 'data-fetch' 
+  | 'data-view' 
+  | 'data-preparing' 
+  | 'preprocessing' 
+  | 'forecasting' 
+  | 'evaluation' 
+  | 'data-library'
+  | 'docs' 
+  | 'blog' 
+  | 'contact' 
+  | 'terms' 
+  | 'copyright';
 
-export type DataAnalysisSubPage = 'data-fetch' | 'data-view' | 'data-preparing' | 'preprocessing' | 'forecasting' | 'evaluation';
+export type DataAnalysisSubPage = 'overview' | 'data-fetch' | 'data-view' | 'data-preparing' | 'preprocessing' | 'forecasting' | 'evaluation' | 'data-library';
 export type BlogSubPage = 'all' | 'science' | 'tech' | 'finance';
 
 export interface BlogPost {

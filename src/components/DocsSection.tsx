@@ -21,7 +21,7 @@ const DOCUMENTATION_ITEMS: DocItem[] = [
     title: 'Introduction & Architecture',
     content: `quantmetrics is a modular, high-performance SaaS platform developed to deliver real-time quantitative calculations and sequence prediction structures. Built with high-throughput stream buffers, the platform compiles clean market ticks and executes complex machine learning forecasting within a responsive developer environment.
 
-The system handles everything from low-level websocket ingestion to continuous multi-step LSTM predictions. All data pipelines flow sequentially through 6 unified stages.
+The system handles everything from low-level websocket ingestion to continuous multi-step LSTM predictions. All data pipelines flow sequentially through 8 integrated stages.
 
 Our main domain registry is hosted at https://cryptoquantmetrics.online. All secure REST API calls should be directed to the unified cloud gateway.`,
     codeSnippet: `// Verify connection status with the quantmetrics API gateway
@@ -56,7 +56,7 @@ The terminal on the home page is a fully functional command-line simulation. Typ
   - qmetrics forecast        - Calculate future price boundary corridors.
 
 4. SEQUENTIAL DATA ANALYSIS PIPELINE (Data Analysis Page)
-The Data Analysis section guides you through the 6 core stages of quantitative asset analysis. Switch tabs dynamically to fetch data, plot charts, prepare files, scale inputs, run forecasting models, and validate risk-reward parameters.`,
+The Data Analysis section guides you through the core stages of quantitative asset analysis. Switch tabs dynamically to view summaries, fetch data, plot charts, prepare files, scale inputs, run forecasting models, and validate risk-reward parameters.`,
     codeSnippet: `// Press '$' in the terminal or type commands to start
 $ help
 $ ls
@@ -78,9 +78,28 @@ Always load tokens from environment variables rather than hardcoding.`,
     language: 'javascript'
   },
   {
+    id: 'overview',
+    category: 'Data Pipeline (Step-by-Step)',
+    title: 'Central Control & Overview Dashboard (overview)',
+    content: `The Central Control & Overview Dashboard aggregates status indicators, active pipeline execution pathways, and telemetry metrics from all parts of the application.
+
+Key Operations:
+- Stage Progress Inspection: Review active compile status (PENDING, PROCESSING, COMPILED) of each step in the pipeline.
+- Telemetry Feeds: Live charts visualizing client memory workloads, core CPU, and REST requests count.
+- Pipeline Shortcuts: Directly bind mock or mounted datasets to fast-forward execution paths.`,
+    codeSnippet: `import { QuantPipeline } from 'qmetrics-sdk';
+
+// Subscribe to global pipeline telemetry events
+const monitor = new QuantPipeline.Telemetry();
+monitor.on('metrics', (stats) => {
+  console.log(\`[CPU]: \${stats.cpuUsage}% | [Memory]: \${stats.memoryBytes} bytes\`);
+});`,
+    language: 'javascript'
+  },
+  {
     id: 'ingestion',
     category: 'Data Pipeline (Step-by-Step)',
-    title: '1. Live Data Ingestion (data-fetch)',
+    title: '1. Raw Data Ingestion (data-fetch)',
     content: `The first step in the data pipeline is to acquire raw tick sequences. quantmetrics supports two primary ingestion channels:
   - Real-time stream buffers: Connected directly to Binance websockets.
   - Historical REST query gateways: Pulls multi-day historical candles for thorough testing.
@@ -104,7 +123,7 @@ ws.run_forever()`,
   {
     id: 'visualization',
     category: 'Data Pipeline (Step-by-Step)',
-    title: '2. Candlestick Charting (data-view)',
+    title: '2. Candlestick Charting & Visualization (data-view)',
     content: `Once ticks are successfully loaded, the 'Interactive Visualization' engine renders a beautiful candlestick chart.
 
 Features of our high-contrast visual canvas:
@@ -140,7 +159,7 @@ def calculate_rsi(prices, period=14):
   {
     id: 'data-prep',
     category: 'Data Pipeline (Step-by-Step)',
-    title: '3. Pipeline Preparing & Cleansing',
+    title: '3. Pipeline Preparing & Cleansing (data-preparing)',
     content: `Raw financial datasets frequently contain corrupted records, negative volume entries, or missing intervals. The 'Pipeline Preparing' tab allows you to sanitize and interpolate your data:
   - Anomalous tick cleansing: Discards points that exceed 5 standard deviations from the rolling trend.
   - Gaps recovery: Automatically fills missing intervals using backward sequence fill or linear spline interpolation.
@@ -160,7 +179,7 @@ def calculate_rsi(prices, period=14):
   {
     id: 'preprocessing',
     category: 'Data Pipeline (Step-by-Step)',
-    title: '4. Signal Preprocessing & Scaling',
+    title: '4. Signal Preprocessing & Robust Scaling (preprocessing)',
     content: `Before feeding price sequences into Deep Learning structures like recurrent neural networks, raw numeric parameters must be normalized to prevent gradient saturation.
 
 The 'Signal Preprocessing' module handles:
@@ -184,7 +203,7 @@ def preprocess_for_lstm(data_array, sequence_length=32):
   {
     id: 'forecasting-model',
     category: 'Modeling & Validation',
-    title: '5. LSTM Neural Forecasting (forecasting)',
+    title: '5. LSTM Neural Price Forecasting (forecasting)',
     content: `The forecasting engine employs an LSTM (Long Short-Term Memory) sequence-to-sequence neural network. By analyzing past sequential price steps, the network maps future trend directions.
 
 In the 'Neural Prediction' tab, you can:
@@ -206,7 +225,7 @@ In the 'Neural Prediction' tab, you can:
   {
     id: 'validation',
     category: 'Modeling & Validation',
-    title: '6. Quantitative Model Evaluation',
+    title: '6. Strategy Evaluation & Backtesting (evaluation)',
     content: `A deep learning model is only as good as its tested statistics. The 'Model Evaluation' tab computes key trading and financial performance metrics:
   - Statistical Validation: Measures root mean squared error (RMSE) and mean absolute error (MAE) of historical predictions.
   - Quantitative Ratios: Annualized Sharpe Ratio (excess return per unit of volatility) and Sortino Ratio (focusing purely on downside volatility).
@@ -222,6 +241,29 @@ In the 'Neural Prediction' tab, you can:
     daily_sharpe = mean_excess / std_excess if std_excess != 0 else 0
     return daily_sharpe * np.sqrt(252)  # Annualized Sharpe`,
     language: 'python'
+  },
+  {
+    id: 'data-library',
+    category: 'Modeling & Validation',
+    title: '7. Centralized Data Library Workspace (data-library)',
+    content: `The Centralized Data Library is a fully functional, schema-enforced sandbox repository that acts as local persistent memory.
+
+Core Operations:
+- Dataset Mounting: Bind tables as active input across the other tabs.
+- Interactive Row Appending: Append rows with timestamps, prices, volume levels, and neural confidence intervals.
+- Cell Editing & Modification: Click and update fields inside the interactive table view.
+- CSV Upload Loader: Submit custom comma-separated structures to register new tables immediately in the sandbox.`,
+    codeSnippet: `// Register a custom dataset to the sandbox memory bank
+library.registerTable({
+  name: "sol_indicators_daily.csv",
+  library: "uploaded_data",
+  format: "csv",
+  columns: ["Timestamp", "Close", "Volume", "Confidence"],
+  rows: [
+    ["2026-07-26 12:00:00", 184.60, 15000, 0.94]
+  ]
+});`,
+    language: 'javascript'
   }
 ];
 
@@ -261,7 +303,7 @@ export default function DocsSection() {
 
   return (
     <div className="bg-transparent min-h-screen text-zinc-950 dark:text-slate-300 transition-colors py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-[1800px] mx-auto grid grid-cols-1 md:grid-cols-4 gap-8">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-8">
         
         {/* Left Side Sidebar - Navigation and Search */}
         <div className="md:col-span-1 space-y-6">

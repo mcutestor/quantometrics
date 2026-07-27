@@ -267,7 +267,7 @@ export default function HomeSection({ onNavigateToPage, setAnalysisSubPage }: Ho
       
       {/* 1. Real-time Crypto Metrics Ticker */}
       <div className="border-b border-zinc-200/50 dark:border-white/5 bg-zinc-50 dark:bg-[#0E0E11] py-2.5 overflow-hidden">
-        <div className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-y-2 gap-x-4 text-xs font-mono">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-y-2 gap-x-4 text-xs font-mono">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
             <span className="text-zinc-400 dark:text-slate-550 font-bold uppercase tracking-wider text-[10px]">live tick streams:</span>
@@ -298,7 +298,7 @@ export default function HomeSection({ onNavigateToPage, setAnalysisSubPage }: Ho
       </div>
  
       {/* 2. Hero Section */}
-      <section className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12 text-center relative overflow-hidden">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-12 text-center relative overflow-hidden">
         
         {/* Subtle geometric grid background lines */}
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:40px_40px] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
@@ -350,7 +350,7 @@ export default function HomeSection({ onNavigateToPage, setAnalysisSubPage }: Ho
       </section>
 
       {/* 3. Interactive Terminal Terminal Section */}
-      <section className="max-w-[1800px] mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
         <div className="rounded-xl border border-zinc-200 dark:border-white/10 shadow-2xl overflow-hidden bg-white dark:bg-black transition-all">
           
           {/* Terminal Title Bar */}

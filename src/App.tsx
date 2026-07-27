@@ -2,13 +2,16 @@ import { useState, useEffect } from 'react';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import HomeSection from './components/HomeSection';
+import ServicesSection from './components/ServicesSection';
 import DataAnalysisSection from './components/DataAnalysisSection';
 import DocsSection from './components/DocsSection';
 import BlogSection from './components/BlogSection';
 import ContactSection from './components/ContactSection';
+import TermsSection from './components/TermsSection';
+import CopyrightSection from './components/CopyrightSection';
 
 import { PageType, DataAnalysisSubPage, BlogSubPage } from './types';
-import { X, Lock, ShieldCheck, Scale, ExternalLink } from 'lucide-react';
+import { X, Scale, ShieldCheck } from 'lucide-react';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageType>('home');
@@ -25,6 +28,11 @@ export default function App() {
 
   const handleOpenModal = (type: 'terms' | 'copyright') => {
     setActiveModal(type);
+  };
+
+  const handleNavigate = (page: PageType) => {
+    setCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -44,18 +52,31 @@ export default function App() {
       <main className="flex-1">
         {currentPage === 'home' && (
           <HomeSection 
-            onNavigateToPage={(page) => {
-              setCurrentPage(page);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onNavigateToPage={handleNavigate}
             setAnalysisSubPage={setAnalysisSubPage}
           />
         )}
 
-        {currentPage === 'data-analysis' && (
+        {currentPage === 'services' && (
+          <ServicesSection onNavigate={handleNavigate} />
+        )}
+
+        {(currentPage === 'data-analysis' ||
+          currentPage === 'data-fetch' ||
+          currentPage === 'data-view' ||
+          currentPage === 'data-preparing' ||
+          currentPage === 'preprocessing' ||
+          currentPage === 'forecasting' ||
+          currentPage === 'evaluation' ||
+          currentPage === 'data-library') && (
           <DataAnalysisSection
-            activeSubPage={analysisSubPage}
-            setActiveSubPage={setAnalysisSubPage}
+            activeSubPage={
+              currentPage === 'data-analysis' ? analysisSubPage : (currentPage as DataAnalysisSubPage)
+            }
+            setActiveSubPage={(sub) => {
+              setAnalysisSubPage(sub);
+              setCurrentPage(sub);
+            }}
           />
         )}
 
@@ -72,6 +93,14 @@ export default function App() {
 
         {currentPage === 'contact' && (
           <ContactSection />
+        )}
+
+        {currentPage === 'terms' && (
+          <TermsSection onNavigate={handleNavigate} />
+        )}
+
+        {currentPage === 'copyright' && (
+          <CopyrightSection onNavigate={handleNavigate} />
         )}
       </main>
 
